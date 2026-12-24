@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 use xshell::Shell;
 use xshell::cmd;
 
-/// The toolchains that CI uses.
-const STABLE: &str = "stable";
-const NIGHTLY: &str = "nightly";
+/// The toolchains that CI uses. Pinned, as new releases come with new lints and
+/// formatting changes.
+const STABLE: &str = "1.101.0";
+const NIGHTLY: &str = "nightly-2026-12-24";
 
 /// Run the same checks as CI
 #[derive(Parser)]
