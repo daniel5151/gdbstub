@@ -5,6 +5,7 @@ authors = ["Daniel Prilik <danielprilik@gmail.com>"]
 version = "0.4.0-dev"
 license = "MIT OR Apache-2.0"
 edition = "2018"
+rust-version = "1.88"
 readme = "README.md"
 documentation = "https://docs.rs/gdbstub_arch"
 repository  = "https://github.com/daniel5151/gdbstub"

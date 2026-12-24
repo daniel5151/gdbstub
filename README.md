@@ -128,6 +128,12 @@ When using `gdbstub` in `#![no_std]` contexts, make sure to set `default-feature
 -   `core_error`
     -   Make `GdbStubError` implement [`core::error::Error`](https://doc.rust-lang.org/core/error/trait.Error.html) instead of `std::error::Error`.
 
+## Minimum Supported Rust Version (MSRV)
+
+`gdbstub` and `gdbstub_arch` support Rust 1.88 and newer.
+
+The MSRV may be raised by a new `0.x` release, but never by a patch release.
+
 ## Examples
 
 ### Real-World Examples
@@ -240,7 +246,7 @@ Not that this is _not_ an exhaustive list, and is subject to change.
 
 Additionally, while not _strict_ blockers to `1.0.0`, it would be good to explore these features as well:
 
--   [ ] Should `gdbstub` commit to a MSRV?
+-   [x] Commit to a [MSRV](#minimum-supported-rust-version-msrv).
 -   [ ] Remove lingering instances of `RawRegId` from `gdbstub_arch` ([\#29](https://github.com/daniel5151/gdbstub/issues/29))
 -   [x] Exposing `async/await` Connection support (particularly wrt. handling GDB client interrupts) ([\#36](https://github.com/daniel5151/gdbstub/issues/36))
 -   [ ] Exposing `async/await` `Target` handler support ([\#159](https://github.com/daniel5151/gdbstub/issues/159))
