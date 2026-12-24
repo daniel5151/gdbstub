@@ -1,5 +1,6 @@
 use crate::Xtask;
 use crate::XtaskCtx;
+use crate::util::example_no_std::TARGETS;
 use clap::Parser;
 use clap::ValueEnum;
 use std::collections::BTreeMap;
@@ -49,32 +50,38 @@ impl Xtask for Ci {
             sh.set_var("CARGO_INCREMENTAL", "0");
         }
 
-        // the components that each toolchain has to come with
-        let mut toolchains = BTreeMap::<&str, BTreeSet<&str>>::new();
+        // what each toolchain has to come with, as `(components, targets)`
+        let mut toolchains = BTreeMap::<&str, (BTreeSet<&str>, BTreeSet<&str>)>::new();
         for job in &jobs {
-            let (version, components): (_, &[&str]) = match job {
-                Job::Rustfmt => (NIGHTLY, &["rustfmt"]),
-                Job::Msrv => (MSRV, &[]),
-                Job::Test => (STABLE, &["clippy"]),
+            let (version, components, targets): (_, &[&str], &[&str]) = match job {
+                Job::Rustfmt => (NIGHTLY, &["rustfmt"], &[]),
+                Job::Msrv => (MSRV, &[], &[]),
+                Job::Test => (STABLE, &["clippy"], &TARGETS),
             };
-            toolchains.entry(version).or_default().extend(components);
+            let toolchain = toolchains.entry(version).or_default();
+            toolchain.0.extend(components);
+            toolchain.1.extend(targets);
         }
 
         // find out about missing toolchains now, rather than halfway through
         let mut missing = false;
-        for (version, components) in toolchains {
+        for (version, (components, targets)) in toolchains {
             let components_args = components.iter().flat_map(|&name| ["--component", name]);
+            let targets_args = targets.iter().flat_map(|&name| ["--target", name]);
             let install = cmd!(
                 sh,
                 "rustup toolchain install {version} --profile minimal --no-self-update"
             )
-            .args(components_args);
+            .args(components_args)
+            .args(targets_args);
             if self.install {
                 install.run()?;
                 continue;
             }
 
-            // lists e.g: `clippy-x86_64-...`, and fails without the toolchain
+            // lists both components (e.g: `clippy-x86_64-...`) and targets
+            // (e.g: `rust-std-thumbv7m-none-eabi`), and fails without the
+            // toolchain
             let installed = cmd!(
                 sh,
                 "rustup component list --installed --toolchain {version}"
@@ -91,6 +98,12 @@ impl Xtask for Ci {
                         let prefix = format!("{component}-");
                         if !installed.lines().any(|line| line.starts_with(&prefix)) {
                             lacking.push(component.to_owned());
+                        }
+                    }
+                    for target in targets {
+                        let name = format!("rust-std-{target}");
+                        if !installed.lines().any(|line| line == name) {
+                            lacking.push(target.to_owned());
                         }
                     }
                     lacking
@@ -126,9 +139,10 @@ impl Xtask for Ci {
                 Job::Test => vec![
                     cmd!(sh, "cargo +{STABLE} clippy --workspace --tests --examples --features=std -- -D warnings"),
                     cmd!(sh, "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml"),
+                    // (make sure the baremetal example_no_std target builds)
+                    cmd!(sh, "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml --target thumbv7m-none-eabi"),
                     cmd!(sh, "cargo +{STABLE} test --workspace --features=std"),
-                    // fails if there's a panic in example_no_std
-                    cmd!(sh, "cargo +{STABLE} xtask codegen dump-asm"),
+                    cmd!(sh, "cargo +{STABLE} xtask codegen check-panics"),
                     cmd!(sh, "cargo +{STABLE} doc --workspace --features=std")
                         .env("RUSTDOCFLAGS", "-Dwarnings"),
                 ],

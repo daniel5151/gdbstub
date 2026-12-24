@@ -204,9 +204,9 @@ The following list exhaustively documents all uses of `unsafe` in `gdbstub`:
 
 ## Writing panic-free code
 
-Ideally, the Rust compiler would have some way to opt-in to a strict "no-panic" mode. Unfortunately, at the time of writing (2022/04/24), no such mode exists. As such, the only way to avoid the Rust compiler + stdlib's implicit panics is by being _very careful_ when writing code, and _manually checking_ that those panicking paths get optimized out!
+Ideally, the Rust compiler would have some way to opt-in to a strict "no-panic" mode. Unfortunately, at the time of writing (2026/12/24), no such mode exists. As such, the only way to avoid the Rust compiler + stdlib's implicit panics is by being _very careful_ when writing code, and _checking_ that those panicking paths get optimized out!
 
-And when I say "manually checking", I mean checking generated asm output (via `cargo xtask codegen dump-asm`).
+`gdbstub`'s CI runs `cargo xtask codegen check-panics`, which builds `example_no_std` for a handful of targets and opt-levels, and reports the source location of any panics that are left in the binary.
 
 Why even go through this effort?
 
@@ -218,7 +218,7 @@ As such, **`gdbstub` promises to introduce zero additional panics** into an exis
 1. The binary is compiled in release mode
     - \*subject to the specific `rustc` version being used (codegen and optimization vary between versions)
     - \*different hardware architectures may be subject to different compiler optimizations
-      - i.e: at this time, only `x86` is actively tested to be panic-free
+      - i.e: at this time, only `thumbv7m`, `riscv32imc`, and `x86_64` are actively tested to be panic-free, at `opt-level` `s`, `z`, and `3`
 2. `gdbstub`'s `paranoid_unsafe` cargo feature is _disabled_
    - LLVM is unable to omit certain `panic` checks without requiring a bit of `unsafe` code
    - See the [`unsafe` in `gdbstub`](#unsafe-in-gdbstub) section for more details

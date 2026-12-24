@@ -28,6 +28,10 @@ pub struct Build {
     pub dir: PathBuf,
     pub target_dir: PathBuf,
     pub target: String,
+    /// Overrides the one that `example_no_std` sets.
+    pub opt_level: Option<String>,
+    /// Extra arguments for the `rustc` invocation that builds the binary.
+    pub rustc_args: Vec<String>,
 }
 
 impl Build {
@@ -37,6 +41,8 @@ impl Build {
             target_dir: dir.join("target"),
             dir,
             target: target.to_owned(),
+            opt_level: None,
+            rustc_args: vec![],
         }
     }
 
@@ -46,8 +52,13 @@ impl Build {
             dir,
             target_dir,
             target,
+            opt_level,
+            rustc_args,
         } = self;
-        log::info!("building for {target}...");
+        match opt_level {
+            Some(opt_level) => log::info!("building for {target} at opt-level {opt_level}..."),
+            None => log::info!("building for {target}..."),
+        }
 
         // the paths of source files end up in the binary, if it can panic.
         // Without this, its size would depend on where the repo is checked out.
@@ -58,14 +69,17 @@ impl Build {
         let _dir = sh.push_dir(dir);
         // static, as some targets default to position independent executables,
         // whose pointers only get filled in once they're loaded
-        cmd!(
+        let mut cmd = cmd!(
             sh,
             "cargo rustc --quiet --release --target {target} -- -C relocation-model=static"
         )
+        .args(rustc_args)
         .env("CARGO_TARGET_DIR", target_dir)
-        .env("CARGO_ENCODED_RUSTFLAGS", rustflags)
-        .quiet()
-        .run()?;
+        .env("CARGO_ENCODED_RUSTFLAGS", rustflags);
+        if let Some(opt_level) = opt_level {
+            cmd = cmd.env("CARGO_PROFILE_RELEASE_OPT_LEVEL", opt_level);
+        }
+        cmd.quiet().run()?;
 
         Ok(target_dir.join(target).join("release/gdbstub-nostd"))
     }

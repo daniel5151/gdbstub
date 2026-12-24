@@ -1,12 +1,27 @@
 use crate::Xtask;
 use crate::XtaskCtx;
+use crate::util::example_no_std::Build;
 use clap::Parser;
+use std::path::PathBuf;
 use xshell::Shell;
 use xshell::cmd;
 
-/// Dump the asm of `example_no_std`, and check that it can't panic
+/// Dump the asm of `example_no_std`, to take a look at it
 #[derive(Parser)]
 pub struct DumpAsm {
+    /// Target to build for.
+    #[clap(long, default_value = "x86_64-unknown-none")]
+    target: String,
+
+    /// Overrides the opt-level that `example_no_std` sets.
+    #[clap(long)]
+    opt_level: Option<String>,
+
+    /// Where to write the asm to. Relative paths are relative to the root of
+    /// the repo.
+    #[clap(long, value_name = "PATH", default_value = "example_no_std/asm.s")]
+    out: PathBuf,
+
     /// Make the output shorter and easier to read, by also removing temporary
     /// labels, source locations, and debug info.
     #[clap(long)]
@@ -16,24 +31,33 @@ pub struct DumpAsm {
 impl Xtask for DumpAsm {
     fn run(self, ctx: XtaskCtx) -> anyhow::Result<()> {
         let sh = Shell::new()?;
-
-        // `example_no_std` is its own workspace
-        let root = ctx.root.join("example_no_std");
-        sh.change_dir(&root);
-        let target = root.join("target");
-        sh.set_var("CARGO_TARGET_DIR", &target);
+        let target = self.target.as_str();
+        let mut build = Build {
+            opt_level: self.opt_level,
+            ..Build::new(&ctx, target)
+        };
 
         // cargo doesn't know about the asm file, so a build that it considers
         // fresh could leave a stale one behind
-        cmd!(sh, "cargo clean --quiet --release -p gdbstub-nostd")
+        {
+            let _dir = sh.push_dir(&build.dir);
+            cmd!(
+                sh,
+                "cargo clean --quiet --release --target {target} -p gdbstub-nostd"
+            )
+            .env("CARGO_TARGET_DIR", &build.target_dir)
             .quiet()
             .run()?;
+        }
 
-        let raw = target.join("gdbstub-nostd.s");
-        cmd!(sh, "cargo rustc --release --")
-            .args(["--emit", &format!("asm={}", raw.display())])
-            .args(["-C", "llvm-args=-x86-asm-syntax=intel"])
-            .run()?;
+        let raw = build.target_dir.join("gdbstub-nostd.s");
+        let emit = format!("asm={}", raw.display());
+        build.rustc_args = vec!["--emit".into(), emit];
+        if target.starts_with("x86") || target.starts_with("i686") {
+            let syntax = ["-C", "llvm-args=-x86-asm-syntax=intel"];
+            build.rustc_args.extend(syntax.map(String::from));
+        }
+        build.run(&sh)?;
 
         let mut demangled = vec![];
         let include_hash = false;
@@ -60,20 +84,10 @@ impl Xtask for DumpAsm {
             .filter(|line| !noise.iter().any(|pat| line.contains(pat)))
             .collect();
 
-        let out = root.join("asm.s");
+        let out = ctx.root.join(self.out);
         fs_err::write(&out, asm.join("\n") + "\n")?;
         log::info!("asm emitted to {}", out.display());
 
-        let panics: Vec<&str> = asm
-            .into_iter()
-            .filter(|line| line.contains("core::panicking::panic_fmt"))
-            .collect();
-        if !panics.is_empty() {
-            let panics = panics.join("\n");
-            anyhow::bail!("found panic in example_no_std!\n{panics}");
-        }
-
-        log::info!("no panics in example_no_std");
         Ok(())
     }
 }

@@ -83,6 +83,7 @@ pretty_env_logger = "0.4"
 regex = "1.13"
 rustc-demangle = "0.1"
 xshell = "0.2"
+zerocopy = "0.8"
 
 [workspace.lints.rust]
 # groups need a lower priority than individual lints, so that they get applied
