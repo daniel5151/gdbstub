@@ -181,10 +181,6 @@ if [ "$RUN_TEST" = true ]; then
     run_step "cargo clippy (example_no_std)" \
         cargo +stable clippy --manifest-path example_no_std/Cargo.toml
 
-    # Because we `cd` to the root earlier, these relative paths are now completely safe
-    run_step "check dyn Target delegations" \
-        bash ./scripts/check_target_delegation.sh
-
     run_step "cargo test" \
         cargo +stable test --workspace --features=std
 

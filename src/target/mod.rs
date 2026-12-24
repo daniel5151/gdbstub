@@ -844,6 +844,9 @@ macro_rules! __delegate_support {
 
 macro_rules! impl_dyn_target {
     ($type:ty) => {
+        // a method that isn't delegated would silently use the default
+        // implementation instead of the target's
+        #[deny(clippy::missing_trait_methods)]
         impl<A, E, Tid> Target for $type
         where
             A: Arch,
