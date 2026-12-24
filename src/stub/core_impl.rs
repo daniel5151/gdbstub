@@ -159,6 +159,16 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 // Acknowledge the command
                 if !self.features.no_ack_mode() {
                     conn.write(b'+').map_err(InternalError::conn_write)?;
+                    // Make sure to immediately ack that a packet has been
+                    // received, as the target may not immediately respond to
+                    // all incoming packets (e.g: the target will silently
+                    // resume after receiving a `vCont`, and only send a stop
+                    // reason at some indeterminate future point in time).
+                    //
+                    // If we don't ack the packet immediately upon receipt -
+                    // clients are forced to assume that the packet got dropped,
+                    // and will attempt retransmission.
+                    conn.flush().map_err(InternalError::conn_write)?;
                 }
 
                 let mut res = ResponseWriter::new(conn, target.use_rle());

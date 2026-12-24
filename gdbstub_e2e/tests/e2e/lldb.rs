@@ -183,6 +183,21 @@ fn interrupt() {
     );
 }
 
+/// The acknowledgement of a packet has to be sent right away, as LLDB won't do
+/// anything until it arrives, even if the response takes a while.
+#[test]
+fn ack_mode_interrupt() {
+    let mut s = Session::lldb(Config {
+        no_ack_mode: false,
+        ..config()
+    });
+    cmd!(s, "expression spin = 1");
+    s.resume_and_interrupt()
+        .prints("SIGINT")
+        .calls(&["resume()", "interrupt()"]);
+    cmd!(s, "process detach");
+}
+
 #[test]
 fn host_and_process_info() {
     let mut s = Session::lldb(Config {
