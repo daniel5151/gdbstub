@@ -12,7 +12,9 @@ impl PeekExt for UnixStream {
     #[cfg(feature = "paranoid_unsafe")]
     #[allow(clippy::panic)]
     fn peek(&self, _buf: &mut [u8]) -> io::Result<usize> {
-        panic!("cannot use `UnixStream::peek` with `paranoid_unsafe` until rust-lang/rust#73761 is stabilized");
+        panic!(
+            "cannot use `UnixStream::peek` with `paranoid_unsafe` until rust-lang/rust#73761 is stabilized"
+        );
     }
 
     #[cfg(not(feature = "paranoid_unsafe"))]

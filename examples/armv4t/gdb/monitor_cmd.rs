@@ -1,7 +1,7 @@
 use crate::gdb::Emu;
 use gdbstub::target;
-use gdbstub::target::ext::monitor_cmd::outputln;
 use gdbstub::target::ext::monitor_cmd::ConsoleOutput;
+use gdbstub::target::ext::monitor_cmd::outputln;
 
 impl target::ext::monitor_cmd::MonitorCmd for Emu {
     fn handle_monitor_cmd(

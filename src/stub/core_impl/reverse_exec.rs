@@ -1,7 +1,7 @@
 use super::prelude::*;
+use crate::protocol::SpecificIdKind;
 use crate::protocol::commands::ext::ReverseCont;
 use crate::protocol::commands::ext::ReverseStep;
-use crate::protocol::SpecificIdKind;
 use crate::target::ext::base::ResumeOps;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {

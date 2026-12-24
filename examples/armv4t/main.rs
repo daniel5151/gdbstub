@@ -5,9 +5,9 @@
 use gdbstub::common::Signal;
 use gdbstub::conn::Connection;
 use gdbstub::conn::ConnectionExt;
-use gdbstub::stub::run_blocking;
 use gdbstub::stub::DisconnectReason;
 use gdbstub::stub::GdbStub;
+use gdbstub::stub::run_blocking;
 use gdbstub::target::Target;
 use std::net::TcpListener;
 use std::net::TcpStream;

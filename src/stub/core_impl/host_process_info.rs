@@ -1,9 +1,9 @@
 use super::prelude::*;
 use crate::common::Endianness;
 use crate::common::Pid;
+use crate::protocol::ResponseWriterError;
 use crate::protocol::commands::ext::HostInfo;
 use crate::protocol::commands::ext::ProcessInfo;
-use crate::protocol::ResponseWriterError;
 use crate::target::ext::host_info::HostInfoResponse;
 use crate::target::ext::process_info::ProcessInfoResponse;
 

@@ -31,24 +31,24 @@
 //! [`BlockingEventLoop`]: super::run_blocking::BlockingEventLoop
 //! [`GdbStub::run_blocking`]: super::GdbStub::run_blocking
 
-use super::core_impl::GdbStubImpl;
-use super::core_impl::State;
 use super::DisconnectReason;
 use super::GdbStub;
+use super::core_impl::GdbStubImpl;
+use super::core_impl::State;
 use crate::arch::Arch;
 use crate::arch::RegId;
 use crate::common::Signal;
 use crate::conn::Connection;
-use crate::protocol::recv_packet::RecvPacketStateMachine;
 use crate::protocol::Packet;
 use crate::protocol::ResponseWriter;
 use crate::protocol::ResponseWriterState;
+use crate::protocol::recv_packet::RecvPacketStateMachine;
 use crate::stub::error::GdbStubError;
 use crate::stub::error::InternalError;
+use crate::target::Target;
 use crate::target::ext::base::reverse_exec::ReplayLogPosition;
 use crate::target::ext::breakpoints::WatchKind;
 use crate::target::ext::catch_syscalls::CatchSyscallPosition;
-use crate::target::Target;
 use managed::ManagedSlice;
 
 /// State-machine interface to `GdbStub`.

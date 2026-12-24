@@ -15,7 +15,7 @@ pub trait SingleThreadBase: Target {
 
     /// Write the target's registers.
     fn write_registers(&mut self, regs: &<Self::Arch as Arch>::Registers)
-        -> TargetResult<(), Self>;
+    -> TargetResult<(), Self>;
 
     /// Support for single-register access.
     /// See [`SingleRegisterAccess`] for more details.

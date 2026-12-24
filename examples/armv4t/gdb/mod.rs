@@ -1,15 +1,15 @@
 use crate::emu::Emu;
 use crate::emu::ExecMode;
-use armv4t_emu::reg;
 use armv4t_emu::Memory;
+use armv4t_emu::reg;
 use core::convert::TryInto;
 use gdbstub::common::Signal;
 use gdbstub::target;
-use gdbstub::target::ext::base::singlethread::SingleThreadBase;
-use gdbstub::target::ext::base::singlethread::SingleThreadResume;
 use gdbstub::target::Target;
 use gdbstub::target::TargetError;
 use gdbstub::target::TargetResult;
+use gdbstub::target::ext::base::singlethread::SingleThreadBase;
+use gdbstub::target::ext::base::singlethread::SingleThreadResume;
 use gdbstub_arch::arm::reg::id::ArmCoreRegId;
 
 // Additional GDB extensions
@@ -436,17 +436,17 @@ impl target::ext::base::singlethread::SingleThreadRangeStepping for Emu {
 
 mod custom_arch {
     use core::num::NonZeroUsize;
+    use gdbstub::arch::Arch;
+    use gdbstub::arch::RegId;
+    use gdbstub::arch::Registers;
     use gdbstub::arch::lldb::Encoding;
     use gdbstub::arch::lldb::Format;
     use gdbstub::arch::lldb::Generic;
     use gdbstub::arch::lldb::Register;
     use gdbstub::arch::lldb::RegisterInfo;
-    use gdbstub::arch::Arch;
-    use gdbstub::arch::RegId;
-    use gdbstub::arch::Registers;
-    use gdbstub_arch::arm::reg::id::ArmCoreRegId;
-    use gdbstub_arch::arm::reg::ArmCoreRegs;
     use gdbstub_arch::arm::ArmBreakpointKind;
+    use gdbstub_arch::arm::reg::ArmCoreRegs;
+    use gdbstub_arch::arm::reg::id::ArmCoreRegId;
 
     /// Implements `Arch` for ARMv4T
     pub enum Armv4tCustom {}

@@ -6,9 +6,9 @@ use crate::protocol::SpecificThreadId;
 use alloc::string::String;
 #[cfg(feature = "trace-pkt")]
 use alloc::vec::Vec;
-use num_traits::identities::one;
 use num_traits::CheckedRem;
 use num_traits::PrimInt;
+use num_traits::identities::one;
 
 /// Newtype around a Connection error. Having a newtype allows implementing a
 /// `From<ResponseWriterError<C>> for crate::Error<T, C>`, which greatly

@@ -1,7 +1,7 @@
 use super::copy_range_to_buf;
 use super::copy_to_buf;
-use crate::emu::Emu;
 use crate::TEST_PROGRAM_ELF;
+use crate::emu::Emu;
 use gdbstub::target;
 use gdbstub::target::ext::host_io::FsKind;
 use gdbstub::target::ext::host_io::HostIoErrno;

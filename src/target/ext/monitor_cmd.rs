@@ -27,7 +27,7 @@ pub trait MonitorCmd: Target {
     /// of the packet buffer provided to the [`GdbStub`](crate::stub::GdbStub).
     /// Specifically, commands can only be up to `(buf.len() - 10) / 2` bytes.
     fn handle_monitor_cmd(&mut self, cmd: &[u8], out: ConsoleOutput<'_>)
-        -> Result<(), Self::Error>;
+    -> Result<(), Self::Error>;
 }
 
 define_ext!(MonitorCmdOps, MonitorCmd);

@@ -55,7 +55,7 @@ impl<'a> PacketBuf<'a> {
         let mut parts = pkt_buf[1..].split(|b| *b == b'#');
 
         let body = parts.next().unwrap(); // spit iter always returns at least
-                                          // one element
+        // one element
         let checksum = parts
             .next()
             .ok_or(PacketParseError::MissingChecksum)?

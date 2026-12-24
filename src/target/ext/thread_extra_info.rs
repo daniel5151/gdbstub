@@ -16,7 +16,7 @@ pub trait ThreadExtraInfo: Target {
     ///
     /// Return the number of bytes written into `buf`.
     fn thread_extra_info(&self, thread_id: Self::Tid, buf: &mut [u8])
-        -> Result<usize, Self::Error>;
+    -> Result<usize, Self::Error>;
 }
 
 define_ext!(ThreadExtraInfoOps, ThreadExtraInfo);

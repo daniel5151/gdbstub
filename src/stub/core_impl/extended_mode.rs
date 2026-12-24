@@ -1,7 +1,7 @@
 use super::prelude::*;
-use crate::protocol::commands::ext::ExtendedMode;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::SpecificThreadId;
+use crate::protocol::commands::ext::ExtendedMode;
 use crate::target::ext::base::BaseOps;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {

@@ -9,14 +9,14 @@
 //! system that can be debugged, it would really merit a re-write, since it's
 //! not a good example of "proper Rust coding practices"
 
+use crate::DynResult;
 use crate::mem_sniffer::AccessKind;
 use crate::mem_sniffer::MemSniffer;
-use crate::DynResult;
-use armv4t_emu::reg;
 use armv4t_emu::Cpu;
 use armv4t_emu::ExampleMem;
 use armv4t_emu::Memory;
 use armv4t_emu::Mode;
+use armv4t_emu::reg;
 use std::collections::HashMap;
 
 const HLE_RETURN_ADDR: u32 = 0x12345678;

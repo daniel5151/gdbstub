@@ -191,34 +191,75 @@ where
         write!(f, "{} error: ", self.kind.prefix())?;
 
         match &self.kind {
-            Connection(e, ConnectionErrorKind::Init) => write!(f, "error initializing the session: {e}"),
+            Connection(e, ConnectionErrorKind::Init) => {
+                write!(f, "error initializing the session: {e}")
+            }
             Connection(e, ConnectionErrorKind::Read) => write!(f, "error while reading: {e}"),
             Connection(e, ConnectionErrorKind::Write) => write!(f, "error while writing: {e}"),
             TargetError(e) => write!(f, "Target threw a fatal error: {e}"),
 
             // Errors indicating a GDB client issue, out of `gdbstub`'s control
-            ClientSentNack => write!(f, "Sent us a nack packet, but `gdbstub` doesn't implement re-transmission. See https://github.com/daniel5151/gdbstub/issues/137"),
-            PacketBufferOverflow => write!(f, "Sent us an oversized packet (doesn't fit in the configured packet buffer)"),
+            ClientSentNack => write!(
+                f,
+                "Sent us a nack packet, but `gdbstub` doesn't implement re-transmission. See https://github.com/daniel5151/gdbstub/issues/137"
+            ),
+            PacketBufferOverflow => write!(
+                f,
+                "Sent us an oversized packet (doesn't fit in the configured packet buffer)"
+            ),
             PacketParse(e) => write!(f, "Sent us packet that couldn't be parsed: {e:?}"),
             PacketUnexpected => write!(f, "Sent us a packet `gdbstub` wasn't expecting"),
-            TracepointFeatureUnimplemented(feat) => write!(f, "Sent us a tracepoint packet using feature {}, but `gdbstub` doesn't implement it. If this is something you require, please file an issue at https://github.com/daniel5151/gdbstub/issues", *feat as char),
-            UnexpectedIntegerSize => write!(f, "Sent us packet exceeding the integer bounds for the given target"),
-            UnexpectedReg => write!(f, "Sent us a packet with register data that isn't compatible with the current Target"),
-            UnexpectedStepPacket => write!(f, "{} {}", unexpected_step_packet!(), SEE_DOCS_FOR_CONTEXT),
-            UnexpectedThreadId => write!(f, "Sent us a packet with an unexpected thread ID for the given target"),
+            TracepointFeatureUnimplemented(feat) => write!(
+                f,
+                "Sent us a tracepoint packet using feature {}, but `gdbstub` doesn't implement it. If this is something you require, please file an issue at https://github.com/daniel5151/gdbstub/issues",
+                *feat as char
+            ),
+            UnexpectedIntegerSize => write!(
+                f,
+                "Sent us packet exceeding the integer bounds for the given target"
+            ),
+            UnexpectedReg => write!(
+                f,
+                "Sent us a packet with register data that isn't compatible with the current Target"
+            ),
+            UnexpectedStepPacket => {
+                write!(f, "{} {}", unexpected_step_packet!(), SEE_DOCS_FOR_CONTEXT)
+            }
+            UnexpectedThreadId => write!(
+                f,
+                "Sent us a packet with an unexpected thread ID for the given target"
+            ),
 
-            // Errors indicating an error in the user's `Target` implementation / `gdbstub` integration.
-            ImplicitSwBreakpoints => write!(f, "The target has not opted into using implicit software breakpoints. See `Target::guard_rail_implicit_sw_breakpoints` for more information"),
-            MissingCurrentActivePidImpl => write!(f, "GDB client attempted to attach to a new process, but the target has not implemented support for `ExtendedMode::support_current_active_pid`"),
-            MissingToRawId => write!(f, "A RegId was used with an API that requires raw register IDs to be available (e.g. `StopReasonReporter::add_reg`) but returned `None` from `to_raw_id()`"),
-            TracepointUnsupportedSourceEnumeration => write!(f, "The target doesn't support the gdbstub TracepointSource extension, but attempted to transition to enumerating tracepoint sources"),
-            UnsupportedStopReason => write!(f, "{} {}", unsupported_stop_reason!(), SEE_DOCS_FOR_CONTEXT),
+            // Errors indicating an error in the user's `Target` implementation
+            // / `gdbstub` integration.
+            ImplicitSwBreakpoints => write!(
+                f,
+                "The target has not opted into using implicit software breakpoints. See `Target::guard_rail_implicit_sw_breakpoints` for more information"
+            ),
+            MissingCurrentActivePidImpl => write!(
+                f,
+                "GDB client attempted to attach to a new process, but the target has not implemented support for `ExtendedMode::support_current_active_pid`"
+            ),
+            MissingToRawId => write!(
+                f,
+                "A RegId was used with an API that requires raw register IDs to be available (e.g. `StopReasonReporter::add_reg`) but returned `None` from `to_raw_id()`"
+            ),
+            TracepointUnsupportedSourceEnumeration => write!(
+                f,
+                "The target doesn't support the gdbstub TracepointSource extension, but attempted to transition to enumerating tracepoint sources"
+            ),
+            UnsupportedStopReason => {
+                write!(f, "{} {}", unsupported_stop_reason!(), SEE_DOCS_FOR_CONTEXT)
+            }
 
             NonFatalError(_) => write!(f, "Internal non-fatal error. You should never see this!"),
         }?;
 
         if self.kind.should_file_bug_report() {
-            write!(f, ". This should never happen! Please re-run with `log` trace-level logging enabled and file an issue at https://github.com/daniel5151/gdbstub/issues")?;
+            write!(
+                f,
+                ". This should never happen! Please re-run with `log` trace-level logging enabled and file an issue at https://github.com/daniel5151/gdbstub/issues"
+            )?;
         }
 
         Ok(())

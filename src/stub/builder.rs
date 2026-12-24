@@ -1,5 +1,5 @@
-use super::core_impl::GdbStubImpl;
 use super::GdbStub;
+use super::core_impl::GdbStubImpl;
 use crate::conn::Connection;
 use crate::target::Target;
 use core::fmt::Display;

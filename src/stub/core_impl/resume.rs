@@ -1,12 +1,12 @@
 use super::prelude::*;
 use crate::arch::Arch;
 use crate::common::Signal;
-use crate::protocol::commands::_vCont::Actions;
-use crate::protocol::commands::ext::Resume;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::SpecificThreadId;
-use crate::target::ext::base::reverse_exec::ReplayLogPosition;
+use crate::protocol::commands::_vCont::Actions;
+use crate::protocol::commands::ext::Resume;
 use crate::target::ext::base::ResumeOps;
+use crate::target::ext::base::reverse_exec::ReplayLogPosition;
 use crate::target::ext::breakpoints::WatchKind;
 use crate::target::ext::catch_syscalls::CatchSyscallPosition;
 
@@ -111,7 +111,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 None => {
                     return Err(Error::PacketParse(
                         crate::protocol::PacketParseError::MalformedCommand,
-                    ))
+                    ));
                 }
                 Some(act) => !matches!(act.kind, VContKind::Continue),
             },
@@ -267,7 +267,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 // error, which is more useful than a generic `PacketUnexpected`
                 // error.
                 VContKind::Step | VContKind::StepWithSig(..) => {
-                    return Err(Error::UnexpectedStepPacket)
+                    return Err(Error::UnexpectedStepPacket);
                 }
 
                 // Instead of using `_ =>`, explicitly list out any remaining

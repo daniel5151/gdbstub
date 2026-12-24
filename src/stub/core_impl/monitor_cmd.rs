@@ -1,6 +1,6 @@
 use super::prelude::*;
-use crate::protocol::commands::ext::MonitorCmd;
 use crate::protocol::ConsoleOutput;
+use crate::protocol::commands::ext::MonitorCmd;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     pub(crate) fn handle_monitor_cmd(

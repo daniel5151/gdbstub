@@ -1,5 +1,7 @@
 use crate::emu::Emu;
 use gdbstub::target;
+use gdbstub::target::TargetError;
+use gdbstub::target::TargetResult;
 use gdbstub::target::ext::tracepoints::ExperimentExplanation;
 use gdbstub::target::ext::tracepoints::ExperimentStatus;
 use gdbstub::target::ext::tracepoints::FrameDescription;
@@ -12,8 +14,6 @@ use gdbstub::target::ext::tracepoints::TracepointAction;
 use gdbstub::target::ext::tracepoints::TracepointEnumerateState;
 use gdbstub::target::ext::tracepoints::TracepointEnumerateStep;
 use gdbstub::target::ext::tracepoints::TracepointStatus;
-use gdbstub::target::TargetError;
-use gdbstub::target::TargetResult;
 
 impl Emu {
     fn step_to_next_tracepoint(&self, tp: Tracepoint) -> TracepointEnumerateStep<u32> {

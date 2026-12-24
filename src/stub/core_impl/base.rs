@@ -1,17 +1,17 @@
-use super::prelude::*;
 use super::DisconnectReason;
+use super::prelude::*;
+use crate::FAKE_PID;
+use crate::SINGLE_THREAD_TID;
 use crate::arch::Arch;
 use crate::arch::Registers;
 use crate::common::Pid;
 use crate::common::Tid;
-use crate::protocol::commands::ext::Base;
 use crate::protocol::IdKind;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::SpecificThreadId;
+use crate::protocol::commands::ext::Base;
 use crate::target::ext::base::BaseOps;
 use crate::target::ext::base::ResumeOps;
-use crate::FAKE_PID;
-use crate::SINGLE_THREAD_TID;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     #[inline(always)]
@@ -101,7 +101,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         Err(()) => {
                             return Err(Error::PacketParse(
                                 crate::protocol::PacketParseError::MalformedCommand,
-                            ))
+                            ));
                         }
                     };
 

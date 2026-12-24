@@ -1,10 +1,10 @@
 use crate::emu::Emu;
 use gdbstub::common::Pid;
 use gdbstub::target;
+use gdbstub::target::TargetResult;
 use gdbstub::target::ext::extended_mode::Args;
 use gdbstub::target::ext::extended_mode::AttachKind;
 use gdbstub::target::ext::extended_mode::ShouldTerminate;
-use gdbstub::target::TargetResult;
 
 /*=====================================
 =            Extended Mode            =

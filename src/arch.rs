@@ -110,11 +110,7 @@ pub trait BreakpointKind: Sized + Debug {
 
 impl BreakpointKind for () {
     fn from_usize(kind: usize) -> Option<Self> {
-        if kind != 0 {
-            None
-        } else {
-            Some(())
-        }
+        if kind != 0 { None } else { Some(()) }
     }
 }
 

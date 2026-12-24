@@ -1,10 +1,10 @@
 use super::prelude::*;
+use crate::arch::Arch;
 use crate::arch::lldb::Encoding;
 use crate::arch::lldb::Format;
 use crate::arch::lldb::Generic;
 use crate::arch::lldb::Register;
 use crate::arch::lldb::RegisterInfo as LLDBRegisterInfo;
-use crate::arch::Arch;
 use crate::protocol::commands::ext::LldbRegisterInfo;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {

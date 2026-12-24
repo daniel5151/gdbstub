@@ -1,11 +1,11 @@
+use crate::DynResult;
 use crate::mem_sniffer::AccessKind;
 use crate::mem_sniffer::MemSniffer;
-use crate::DynResult;
-use armv4t_emu::reg;
 use armv4t_emu::Cpu;
 use armv4t_emu::ExampleMem;
 use armv4t_emu::Memory;
 use armv4t_emu::Mode;
+use armv4t_emu::reg;
 use gdbstub::common::Pid;
 use gdbstub::target::ext::tracepoints::NewTracepoint;
 use gdbstub::target::ext::tracepoints::SourceTracepoint;
