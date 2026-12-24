@@ -14,6 +14,10 @@ Previously, if a thread had no `resume_set_action_XXX` methods called on it, the
 
 This new behavior obsoletes the `MultiThreadSchedulerLocking` trait, which has been removed.  If a stub is unable to handle executing a single thread and keeping all others locked, it should return an error in the `resume` method.
 
+#### `ConfigureAslr::cfg_aslr` is no longer inverted
+
+Previously, `enabled` was `true` when the client asked for ASLR to be _disabled_, and vice versa. It now matches the documentation. If your implementation of `cfg_aslr` worked around this by inverting `enabled`, that workaround needs to be removed.
+
 ## `0.6` -> `0.7`
 
 `0.7` is a fairly minimal "cleanup" release, landing a collection of small breaking changes that collectively improve various ergonomic issues in `gdbstub`'s API.

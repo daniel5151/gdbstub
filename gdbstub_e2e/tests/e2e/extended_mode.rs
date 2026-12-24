@@ -17,6 +17,27 @@ fn compare_sections() {
     cmd!(s, "compare-sections .text").prints(": matched.");
 }
 
+#[test]
+fn aslr() {
+    let mut s = Session::gdb(extended());
+    transcript!(
+        s,
+        r#"
+        > set remote exec-file /bin/app
+
+        > set disable-randomization on
+        > starti
+        @ cfg_aslr(enabled=false)
+        @ run(Some("/bin/app"), [])
+
+        > set disable-randomization off
+        > starti
+        @ cfg_aslr(enabled=true)
+        @ run(Some("/bin/app"), [])
+        "#
+    );
+}
+
 fn exec_file() -> Session {
     let mut s = Session::gdb(extended());
     cmd!(s, "set remote exec-file /bin/app");

@@ -91,7 +91,8 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             // --------- ASLR --------- //
             ExtendedMode::QDisableRandomization(cmd) if ops.support_configure_aslr().is_some() => {
                 let ops = ops.support_configure_aslr().unwrap();
-                ops.cfg_aslr(cmd.value).handle_error()?;
+                // the packet specifies whether to _disable_ ASLR
+                ops.cfg_aslr(!cmd.value).handle_error()?;
                 HandlerStatus::NeedsOk
             }
             // --------- Environment --------- //
