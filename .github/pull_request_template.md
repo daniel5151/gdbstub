@@ -21,10 +21,10 @@ Closes #(issue number) <!-- if appropriate -->
   - [ ] (if appropriate) Added feature to "Debugging Features" in README.md
 - Validation
   - [ ] Included output of running `examples/armv4t` with `RUST_LOG=trace` + any relevant GDB output under the "Validation" section below
-  - [ ] Included output of running `./example_no_std/check_size.sh` before/after changes under the "Validation" section below
+  - [ ] Included output of running `cargo xtask codegen check-size --compare <base branch>` under the "Validation" section below
 - _If implementing a new protocol extension IDET_
   - [ ] Included a basic sample implementation in `examples/armv4t`
-  - [ ] IDET can be optimized out (confirmed via `./example_no_std/check_size.sh`)
+  - [ ] IDET can be optimized out (confirmed via `cargo xtask codegen check-size`)
   - [ ] **OR** implementation requires introducing non-optional binary bloat (please elaborate under "Description")
 - _If upstreaming an `Arch` implementation_
   - [ ] I have tested this code in my project, and to the best of my knowledge, it is working as intended.
@@ -147,74 +147,18 @@ GDB queried if it was attached to a process with PID 1
 </details>
 
 <details>
-<summary>Before/After `./example_no_std/check_size.sh` output</summary>
-
-### Before
+<summary><code>cargo xtask codegen check-size --compare &lt;base branch&gt;</code> output</summary>
 
 ```
 !!!!! EXAMPLE OUTPUT !!!!!
 
-target/release/gdbstub-nostd  :
-section               size    addr
-.interp                 28     680
-.note.gnu.build-id      36     708
-.note.ABI-tag           32     744
-.gnu.hash               36     776
-.dynsym                360     816
-.dynstr                193    1176
-.gnu.version            30    1370
-.gnu.version_r          48    1400
-.rela.dyn              408    1448
-.init                   27    4096
-.plt                    16    4128
-.plt.got                 8    4144
-.text                15253    4160
-.fini                   13   19416
-.rodata                906   20480
-.eh_frame_hdr          284   21388
-.eh_frame             1432   21672
-.init_array              8   28072
-.fini_array              8   28080
-.dynamic               448   28088
-.got                   136   28536
-.data                    8   28672
-.bss                     8   28680
-.comment                43       0
-Total                19769
-```
+rustc 1.101.0 (4fe83d837 2026-12-22)
+compared to the merge base with `dev/0.5` (69fbede)
 
-### After
-
-```
-!!!!! EXAMPLE OUTPUT !!!!!
-
-target/release/gdbstub-nostd  :
-section               size    addr
-.interp                 28     680
-.note.gnu.build-id      36     708
-.note.ABI-tag           32     744
-.gnu.hash               36     776
-.dynsym                360     816
-.dynstr                193    1176
-.gnu.version            30    1370
-.gnu.version_r          48    1400
-.rela.dyn              408    1448
-.init                   27    4096
-.plt                    16    4128
-.plt.got                 8    4144
-.text                15253    4160
-.fini                   13   19416
-.rodata                906   20480
-.eh_frame_hdr          284   21388
-.eh_frame             1432   21672
-.init_array              8   28072
-.fini_array              8   28080
-.dynamic               448   28088
-.got                   136   28536
-.data                    8   28672
-.bss                     8   28680
-.comment                43       0
-Total                19769
+target                                 .text         .rodata           total
+thumbv7m-none-eabi                 7846 (+0)        554 (+0)       8400 (+0)
+riscv32imc-unknown-none-elf        9322 (+0)        722 (+0)      10044 (+0)
+x86_64-unknown-none               10511 (+0)        667 (+0)      11178 (+0)
 ```
 
 </details>

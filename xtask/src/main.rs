@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 mod ci_logger;
 mod tasks;
+mod util;
 
 /// Common context passed into every Xtask.
 pub struct XtaskCtx {
