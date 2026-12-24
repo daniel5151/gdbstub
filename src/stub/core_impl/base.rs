@@ -403,18 +403,19 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     },
                     // technically, this variant is deprecated in favor of
                     // vCont...
-                    Op::StepContinue => match cmd.thread.tid {
-                        IdKind::Any => match self.get_sane_any_tid(target)? {
-                            Some(tid) => self.current_resume_tid = SpecificIdKind::WithId(tid),
-                            None => {
-                                return Err(Error::NonFatalError(1));
+                    Op::StepContinue => {
+                        self.current_resume_tid = match cmd.thread.tid {
+                            IdKind::Any => {
+                                // there has to be a thread to pick
+                                if self.get_sane_any_tid(target)?.is_none() {
+                                    return Err(Error::NonFatalError(1));
+                                }
+                                None
                             }
-                        },
-                        IdKind::All => self.current_resume_tid = SpecificIdKind::All,
-                        IdKind::WithId(tid) => {
-                            self.current_resume_tid = SpecificIdKind::WithId(tid)
+                            IdKind::All => Some(SpecificIdKind::All),
+                            IdKind::WithId(tid) => Some(SpecificIdKind::WithId(tid)),
                         }
-                    },
+                    }
                 }
                 HandlerStatus::NeedsOk
             }

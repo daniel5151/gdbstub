@@ -1,4 +1,3 @@
-use crate::SINGLE_THREAD_TID;
 use crate::common::IsValidTid;
 use crate::common::Signal;
 use crate::conn::Connection;
@@ -106,7 +105,8 @@ pub(crate) struct GdbStubImpl<T: Target, C: Connection> {
     _connection: PhantomData<C>,
 
     current_mem_tid: T::Tid,
-    current_resume_tid: SpecificIdKind,
+    // FUTURE: this should get switched over to T::Tid as well
+    current_resume_tid: Option<SpecificIdKind>,
     features: ProtocolFeatures,
 }
 
@@ -124,9 +124,10 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             _target: PhantomData,
             _connection: PhantomData,
 
-            // NOTE: `current_mem_tid` and `current_resume_tid` are never
-            // queried prior to being set by the GDB client (via the 'H'
-            // packet), so it's fine to use dummy values here.
+            // NOTE: unless the GDB client resumes the target without ever
+            // having selected a thread, `current_mem_tid` is never queried
+            // prior to being set (via the 'H' packet), so it's fine to use a
+            // dummy value here.
             //
             // The alternative would be to use `Option`, and while this would be
             // more "correct", it would introduce a _lot_ of noisy and heavy
@@ -136,10 +137,17 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             // overwrite these values, the target will simply return a non-fatal
             // error, which is totally fine.
             current_mem_tid: T::Tid::sentinel(),
-            // FUTURE: this should get switched over to T::Tid as well
-            current_resume_tid: SpecificIdKind::WithId(SINGLE_THREAD_TID),
+            current_resume_tid: None,
             features: ProtocolFeatures::empty(),
         }
+    }
+
+    /// The thread(s) that `c`, `s`, and `bs` act on.
+    fn resume_tid(&self) -> SpecificIdKind {
+        // default to whatever thread was last selected / last stopped
+        self.current_resume_tid.unwrap_or(SpecificIdKind::WithId(
+            self.current_mem_tid.into_fully_qualified_tid(),
+        ))
     }
 
     pub fn handle_packet(

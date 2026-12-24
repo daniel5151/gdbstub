@@ -64,14 +64,14 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 let _addr = cmd.addr;
                 Actions::new_continue(SpecificThreadId {
                     pid: None,
-                    tid: self.current_resume_tid,
+                    tid: self.resume_tid(),
                 })
             }
             Resume::s(cmd) => {
                 let _addr = cmd.addr;
                 Actions::new_step(SpecificThreadId {
                     pid: None,
-                    tid: self.current_resume_tid,
+                    tid: self.resume_tid(),
                 })
             }
         };
@@ -307,7 +307,6 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         if let Some(tid) = tid {
             self.current_mem_tid = tid;
-            self.current_resume_tid = SpecificIdKind::WithId(tid.into_fully_qualified_tid());
 
             res.write_str("thread:")?;
             res.write_specific_thread_id(SpecificThreadId {

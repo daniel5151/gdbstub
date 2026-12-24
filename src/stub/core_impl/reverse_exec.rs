@@ -49,7 +49,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         let handler_status = match command {
             ReverseStep::bs(_) => {
-                let tid = match self.current_resume_tid {
+                let tid = match self.resume_tid() {
                     // NOTE: Can't single-step all cores.
                     SpecificIdKind::All => return Err(Error::PacketUnexpected),
                     SpecificIdKind::WithId(tid) => tid,

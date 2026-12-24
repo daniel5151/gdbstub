@@ -85,6 +85,49 @@ fn stepi_multi_thread() {
     reverse_stepi(Threads::Multi(2));
 }
 
+/// GDB only specifies which thread to step if it's different from the last time
+/// that it did so, regardless of which threads have stopped since.
+#[test]
+fn stepi_after_other_thread_stopped() {
+    let mut s = Session::gdb(config(Threads::Multi(2)));
+    transcript!(
+        s,
+        "
+        > set scheduler-locking on
+        > stepi
+        > stepi
+        > reverse-stepi
+        @ reverse_step(tid=1)
+        > thread 2
+        > stepi
+        > thread 1
+        > reverse-stepi
+        @ reverse_step(tid=1)
+        "
+    );
+}
+
+/// If GDB doesn't ask for a particular thread, the one that was last selected,
+/// or that last stopped, is stepped.
+#[test]
+fn stepi_any_thread() {
+    let mut s = Session::gdb(config(Threads::Multi(2)));
+    transcript!(
+        s,
+        "
+        > thread 2
+        > reverse-stepi
+        @ reverse_step(tid=2)
+        > set scheduler-locking on
+        > thread 1
+        > stepi
+        > set scheduler-locking off
+        > reverse-stepi
+        @ reverse_step(tid=1)
+        "
+    );
+}
+
 #[test]
 fn continue_single_thread() {
     reverse_continue(Threads::Single);

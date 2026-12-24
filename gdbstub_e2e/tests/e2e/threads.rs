@@ -143,6 +143,29 @@ fn step_one_thread_without_vcont() {
     );
 }
 
+/// GDB only specifies which thread to step if it's different from the last time
+/// that it did so, regardless of which threads have stopped since.
+#[test]
+fn step_without_vcont_after_other_thread_stopped() {
+    let mut s = Session::gdb(config());
+    transcript!(
+        s,
+        "
+        > set scheduler-locking on
+        > set remote verbose-resume-packet off
+        > stepi
+        > set remote verbose-resume-packet on
+        > thread 2
+        > stepi
+        > set remote verbose-resume-packet off
+        > thread 1
+        > stepi
+        @ set_resume_action_step(tid=1)
+        @ resume()
+        "
+    );
+}
+
 #[test]
 fn step_while_others_run() {
     let mut s = Session::gdb(config());
