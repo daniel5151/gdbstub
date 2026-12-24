@@ -17,28 +17,17 @@ macro_rules! impl_to_be_bytes {
             impl BeBytes for $num {
                 fn to_be_bytes(self, buf: &mut [u8]) -> Option<usize> {
                     let len = core::mem::size_of::<$num>();
-                    if buf.len() < len {
-                        return None
-                    }
-                    buf[..len].copy_from_slice(&<$num>::to_be_bytes(self));
+                    buf.get_mut(..len)?.copy_from_slice(&<$num>::to_be_bytes(self));
                     Some(len)
                 }
 
                 fn from_be_bytes(buf: &[u8]) -> Option<Self> {
-                    let len = core::mem::size_of::<$num>();
-
-                    let buf = if buf.len() > len {
-                        let (extra, buf) = buf.split_at(buf.len() - len);
-                        if extra.iter().any(|&b| b != 0) {
-                            return None
-                        }
-                        buf
-                    } else {
-                        buf
-                    };
-
                     let mut res: Self = 0;
                     for b in buf.iter().copied() {
+                        // only leading zeros can be shifted out without overflowing
+                        if res >> (<$num>::BITS - 8) != 0 {
+                            return None
+                        }
                         let b: Self = b as Self;
                         // `res <<= 8` causes the compiler to complain in the `u8` case
                         res <<= 4;

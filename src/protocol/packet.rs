@@ -54,11 +54,10 @@ impl<'a> PacketBuf<'a> {
         // split buffer into body and checksum components
         let mut parts = pkt_buf[1..].split(|b| *b == b'#');
 
-        let body = parts.next().unwrap(); // spit iter always returns at least
-        // one element
-        let checksum = parts
-            .next()
-            .ok_or(PacketParseError::MissingChecksum)?
+        let (Some(body), Some(checksum)) = (parts.next(), parts.next()) else {
+            return Err(PacketParseError::MissingChecksum);
+        };
+        let checksum = checksum
             .get(..2)
             .ok_or(PacketParseError::MalformedChecksum)?;
 

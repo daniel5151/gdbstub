@@ -504,10 +504,14 @@ pub(crate) fn read_addr_handler<C: Connection, T: Target>(
     let mut i = 0;
     let mut n = len;
     while n != 0 {
-        let chunk_size = n.min(buf.len());
-
         let addr = addr + num_traits::NumCast::from(i).ok_or(Error::UnexpectedIntegerSize)?;
-        let data = &mut buf[..chunk_size];
+        // NOTE: `&mut buf[..n.min(buf.len())]` can panic at `opt-level=z`. LLVM
+        // doesn't inline the indexing, and with it, the bounds check.
+        let data = match buf.get_mut(..n) {
+            Some(data) => data,
+            None => &mut *buf,
+        };
+        let chunk_size = data.len();
         let data_len = match target.base_ops() {
             BaseOps::SingleThread(ops) => ops.read_addrs(addr, data),
             BaseOps::MultiThread(ops) => ops.read_addrs(addr, data, current_mem_tid),
