@@ -28,6 +28,9 @@ armv4t_emu.workspace = true
 pretty_env_logger.workspace = true
 goblin.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 default = ["std", "trace-pkt"]
 alloc = ["managed/alloc"]
@@ -72,3 +75,63 @@ managed = { version = "0.8", default-features = false }
 num-traits = { version = "0.2", default-features = false }
 pastey = "0.2.1"
 pretty_env_logger = "0.4"
+
+[workspace.lints.rust]
+# groups need a lower priority than individual lints, so that they get applied
+# first
+future_incompatible = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+missing_docs = "warn"
+unexpected_cfgs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+debug_assert_with_mut_call = "warn"
+disallowed_types = "warn"
+filter_map_next = "warn"
+fn_params_excessive_bools = "warn"
+implicit_clone = "warn"
+imprecise_flops = "warn"
+inefficient_to_string = "warn"
+let_unit_value = "warn"
+linkedlist = "warn"
+lossy_float_literal = "warn"
+macro_use_imports = "warn"
+map_flatten = "warn"
+needless_borrow = "warn"
+needless_continue = "warn"
+option_option = "warn"
+ref_option_ref = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+suboptimal_flops = "warn"
+verbose_file_reads = "warn"
+# unused_self = "warn" # might be interesting to explore this...
+
+# deny explicit panic paths
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+
+collapsible_else_if = "allow"
+collapsible_if = "allow"
+too_many_arguments = "allow"
+bool_assert_comparison = "allow"
+manual_range_patterns = "allow"
+# Primarily due to rust-lang/rust#8995
+#
+# If this ever gets fixed, it's be possible to rewrite complex types using
+# inherent associated type aliases.
+#
+# For example, instead of writing this monstrosity:
+#
+#   Result<Option<MultiThreadStopReason<<Self::Arch as Arch>::Usize>>, Self::Error>
+#
+# ...it could be rewritten as:
+#
+#   type StopReason = MultiThreadStopReason<<Self::Arch as Arch>::Usize>>;
+#   Result<Option<StopReason>, Self::Error>
+type_complexity = "allow"

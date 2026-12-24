@@ -14,6 +14,52 @@ gdbstub_arch = { path = "../gdbstub_arch", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", features = ["release_max_level_off"] }
 
+# the same as in the workspace, which this isn't a part of, as panic strategies
+# can only be set for an entire workspace
+[lints.rust]
+future_incompatible = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+missing_docs = "warn"
+unexpected_cfgs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+debug_assert_with_mut_call = "warn"
+disallowed_types = "warn"
+filter_map_next = "warn"
+fn_params_excessive_bools = "warn"
+implicit_clone = "warn"
+imprecise_flops = "warn"
+inefficient_to_string = "warn"
+let_unit_value = "warn"
+linkedlist = "warn"
+lossy_float_literal = "warn"
+macro_use_imports = "warn"
+map_flatten = "warn"
+needless_borrow = "warn"
+needless_continue = "warn"
+option_option = "warn"
+ref_option_ref = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+suboptimal_flops = "warn"
+verbose_file_reads = "warn"
+
+# deny explicit panic paths
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+
+collapsible_else_if = "allow"
+collapsible_if = "allow"
+too_many_arguments = "allow"
+bool_assert_comparison = "allow"
+manual_range_patterns = "allow"
+type_complexity = "allow"
+
 [profile.dev]
 panic = "abort"
 

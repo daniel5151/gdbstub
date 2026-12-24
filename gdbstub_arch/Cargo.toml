@@ -16,3 +16,6 @@ categories = ["development-tools::debugging", "embedded", "emulators", "no-std"]
 gdbstub.workspace = true
 
 num-traits.workspace = true
+
+[lints]
+workspace = true
