@@ -3,28 +3,18 @@ on: [push, pull_request]
 name: ci
 
 jobs:
-  test:
-    name: clippy + tests + docs
+  ci:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: clippy + tests + docs
+            jobs: test
+          - name: rustfmt (nightly)
+            jobs: rustfmt
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
       - uses: r7kamura/rust-problem-matchers@v1
-
-      - name: run CI checks
-        run: bash scripts/ci.sh test
-        shell: bash
-
-  rustfmt:
-    name: rustfmt (nightly)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rustfmt
-      - uses: r7kamura/rust-problem-matchers@v1
-
-      - name: run CI checks
-        run: bash scripts/ci.sh rustfmt
-        shell: bash
+      - run: cargo xtask ci --install ${{ matrix.jobs }}

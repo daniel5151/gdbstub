@@ -1,2 +1,4 @@
 [alias]
+# intentionally on the `dev` profile: with a separate one, clippy and the tests
+# couldn't reuse the dependencies built for xtask, slowing down `ci test`
 xtask = "run --quiet --package xtask --"

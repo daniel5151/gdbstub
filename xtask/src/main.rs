@@ -44,6 +44,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    Ci(tasks::Ci),
     DeadCodeElim(tasks::DeadCodeElim),
 }
 
@@ -71,6 +72,7 @@ fn try_main() -> anyhow::Result<()> {
     let ctx = XtaskCtx { root };
 
     match cli.command {
+        Commands::Ci(task) => task.run(ctx),
         Commands::DeadCodeElim(task) => task.run(ctx),
     }
 }
