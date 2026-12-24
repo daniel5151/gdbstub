@@ -1,3 +1,4 @@
+use super::State;
 use super::prelude::*;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::SpecificThreadId;
@@ -25,7 +26,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             }
             ExtendedMode::R(_cmd) => {
                 ops.restart().map_err(Error::TargetError)?;
-                HandlerStatus::Handled
+                HandlerStatus::NoResponse(State::Pump)
             }
             ExtendedMode::vAttach(cmd) => {
                 if ops.support_current_active_pid().is_none() {

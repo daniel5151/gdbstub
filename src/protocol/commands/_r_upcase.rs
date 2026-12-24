@@ -13,12 +13,11 @@ impl<'a> ParseCommand<'a> for R {
         // comments in the GDB client suggest no-one really knows what it's used for).
         //
         // We'll pay some lip-service to this requirement by checking the body's length,
-        // but we won't actually parse the number.
-        let body = buf.into_body();
-        if body.len() != 2 {
-            None
-        } else {
-            Some(R)
+        // but we won't actually parse the number. Note that despite what the docs say,
+        // GDB only sends a single digit.
+        match buf.into_body() {
+            [_] | [_, _] => Some(R),
+            _ => None,
         }
     }
 }

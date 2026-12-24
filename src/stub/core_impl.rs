@@ -113,6 +113,7 @@ pub(crate) struct GdbStubImpl<T: Target, C: Connection> {
 pub enum HandlerStatus {
     Handled,
     NeedsOk,
+    NoResponse(State),
     DoResume,
     Disconnect(DisconnectReason),
 }
@@ -178,6 +179,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         res.write_str("OK")?;
                         None
                     }
+                    Ok(HandlerStatus::NoResponse(state)) => return Ok(state),
                     Ok(HandlerStatus::DoResume) => return Ok(State::DoResume),
                     Ok(HandlerStatus::Disconnect(reason)) => Some(reason),
                     // HACK: handling this "dummy" error is required as part of

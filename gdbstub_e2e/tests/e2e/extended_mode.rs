@@ -60,6 +60,26 @@ fn run_args() {
     );
 }
 
+/// GDB falls back to `R` if it can't use `vRun`. Unlike with most packets,
+/// sending a response to it breaks everything that follows.
+#[test]
+fn restart() {
+    let mut s = Session::gdb(extended());
+    let main = s.eval("&main");
+    transcript!(
+        s,
+        "
+        > set remote run-packet off
+        > stepi
+        > starti
+        Program stopped.
+        @ restart()
+        "
+    );
+    assert_eq!(s.eval("$pc"), main);
+    cmd!(s, "continue").prints("exited with code 021");
+}
+
 #[test]
 fn run_multi_threaded() {
     let mut s = Session::gdb(Config {
