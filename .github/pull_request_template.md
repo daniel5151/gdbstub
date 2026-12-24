@@ -24,7 +24,7 @@ Closes #(issue number) <!-- if appropriate -->
   - [ ] Included output of running `cargo xtask codegen check-size --compare <base branch>` under the "Validation" section below
 - _If implementing a new protocol extension IDET_
   - [ ] Included a basic sample implementation in `examples/armv4t`
-  - [ ] IDET can be optimized out (confirmed via `cargo xtask codegen check-size`)
+  - [ ] IDET can be optimized out (confirmed via `cargo xtask codegen check-dead-code`)
   - [ ] **OR** implementation requires introducing non-optional binary bloat (please elaborate under "Description")
 - _If upstreaming an `Arch` implementation_
   - [ ] I have tested this code in my project, and to the best of my knowledge, it is working as intended.

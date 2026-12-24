@@ -30,6 +30,7 @@ pub struct Build {
     pub target: String,
     /// Overrides the one that `example_no_std` sets.
     pub opt_level: Option<String>,
+    pub features: Option<String>,
     /// Extra arguments for the `rustc` invocation that builds the binary.
     pub rustc_args: Vec<String>,
 }
@@ -42,6 +43,7 @@ impl Build {
             dir,
             target: target.to_owned(),
             opt_level: None,
+            features: None,
             rustc_args: vec![],
         }
     }
@@ -53,6 +55,7 @@ impl Build {
             target_dir,
             target,
             opt_level,
+            features,
             rustc_args,
         } = self;
         match opt_level {
@@ -67,11 +70,15 @@ impl Build {
 
         // `example_no_std` is its own workspace
         let _dir = sh.push_dir(dir);
+        let features = features
+            .iter()
+            .flat_map(|features| ["--features", features]);
         // static, as some targets default to position independent executables,
         // whose pointers only get filled in once they're loaded
         let mut cmd = cmd!(
             sh,
-            "cargo rustc --quiet --release --target {target} -- -C relocation-model=static"
+            "cargo rustc --quiet --release --target {target} {features...}
+                -- -C relocation-model=static"
         )
         .args(rustc_args)
         .env("CARGO_TARGET_DIR", target_dir)
