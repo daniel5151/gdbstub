@@ -569,9 +569,9 @@ mod custom_arch {
                     let name = match r {
                         // For the purpose of demonstration, we end the
                         // qRegisterInfo packet exchange when reaching the Time
-                        // register id, so that this register can
-                        // only be explicitly queried via the single-register
-                        // read packet.
+                        // register id, so that this register can only be
+                        // explicitly queried via the single-register read
+                        // packet.
                         ArmCoreRegIdCustom::Time => return Some(RegisterInfo::Done),
                         ArmCoreRegIdCustom::Core(ArmCoreRegId::Gpr(i)) => match i {
                             0 => "r0",

@@ -106,9 +106,9 @@ pub fn decode_hex_buf(base_buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufErro
         // SAFETY: rustc isn't smart enough to automatically elide these bound
         // checks.
         //
-        // If buf.len() == 0 or 1: trivially safe, since the for block is never
-        // taken If buf.len() >= 2: the range of values for `i` is 0..(buf.len()
-        // / 2 - 1)
+        // - If buf.len() == 0 or 1: trivially safe, since the for block is
+        //   never taken
+        // - If buf.len() >= 2: `i` is in the range 0..(buf.len() / 2 - 1)
         let (hi, lo, b) = unsafe {
             (
                 //    (buf.len() / 2 - 1) * 2

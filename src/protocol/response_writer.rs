@@ -208,8 +208,8 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
                 10..=15 => b'a' + digit - 10,
                 // This match arm is unreachable, but the compiler isn't smart
                 // enough to optimize out the branch. As such, using
-                // `unreachable!` here would introduce panicking
-                // code to `gdbstub`.
+                // `unreachable!` here would introduce panicking code to
+                // `gdbstub`.
                 //
                 // In this case, it'd be totally reasonable to use
                 // `unsafe { core::hint::unreachable_unchecked() }`, but i'll be
@@ -219,10 +219,9 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
                 //
                 // Moreover, I've played around with this code in godbolt.org,
                 // and it turns out that leaving this match arm as `=> digit`
-                // ends up generating the _exact same code_ as
-                // using `unreachable_unchecked` (at least on x86_64 targets
-                // compiled using the latest Rust compiler). YMMV on other
-                // platforms.
+                // ends up generating the _exact same code_ as using
+                // `unreachable_unchecked` (at least on x86_64 targets compiled
+                // using the latest Rust compiler). YMMV on other platforms.
                 _ => digit,
             };
             self.write(c)?;

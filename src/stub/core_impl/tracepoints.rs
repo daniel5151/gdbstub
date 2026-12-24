@@ -150,9 +150,9 @@ impl<'a, U: BeBytes> ExtendTracepoint<'a, U> {
                     });
                 }
                 Some([b'M', _mem_args @ ..]) => {
-                    // Unimplemented: even simple actions like `collect
-                    // *(int*)0x0` are actually assembled as `X` bytecode
-                    // actions
+                    // Unimplemented: even simple actions like
+                    // `collect *(int*)0x0` are actually assembled as `X`
+                    // bytecode actions
                     return Err(Error::TracepointFeatureUnimplemented(b'M'));
                 }
                 Some([b'X', eval_args @ ..]) => {

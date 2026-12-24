@@ -45,8 +45,8 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     BaseOps::MultiThread(ops) => {
                         // HACK: gdbstub should prob avoid using a sentinel
                         // value here... but making `self.current_mem_tid` an
-                        // optional adds a _lot_ of noise to the rest of
-                        // the implementation
+                        // optional adds a _lot_ of noise to the rest of the
+                        // implementation
                         if self.current_mem_tid == T::Tid::sentinel() {
                             let mut first_tid = None;
                             ops.list_active_threads(&mut |tid| {
