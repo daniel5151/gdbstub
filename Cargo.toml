@@ -1,32 +1,32 @@
 [package]
 name = "gdbstub"
 description = "An implementation of the GDB Remote Serial Protocol in Rust"
-authors = ["Daniel Prilik <danielprilik@gmail.com>"]
+authors.workspace = true
 version = "0.8.0-dev"
-license = "MIT OR Apache-2.0"
-edition = "2018"
-rust-version = "1.88"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 readme = "README.md"
 documentation = "https://docs.rs/gdbstub"
-repository  = "https://github.com/daniel5151/gdbstub"
+repository.workspace = true
 keywords = ["gdb", "emulation", "no_std", "debugging"]
 categories = ["development-tools::debugging", "embedded", "emulators", "network-programming", "no-std"]
 exclude = ["examples/**/*.elf", "examples/**/*.o"]
 
 [dependencies]
-bitflags = "2.3.1"
-cfg-if = "1.0"
-log = "0.4"
-managed = { version = "0.8", default-features = false }
-num-traits = { version = "0.2", default-features = false }
-pastey = "0.2.1"
+bitflags.workspace = true
+cfg-if.workspace = true
+log.workspace = true
+managed.workspace = true
+num-traits.workspace = true
+pastey.workspace = true
 
 [dev-dependencies]
-gdbstub_arch = { path = "./gdbstub_arch/" }
+gdbstub_arch.workspace = true
 
-armv4t_emu = "0.1"
-pretty_env_logger = "0.4"
-goblin = "0.4"
+armv4t_emu.workspace = true
+pretty_env_logger.workspace = true
+goblin.workspace = true
 
 [features]
 default = ["std", "trace-pkt"]
@@ -51,3 +51,24 @@ required-features = ["std"]
 [workspace]
 members = ["gdbstub_arch"]
 exclude = ["example_no_std"]
+
+[workspace.package]
+authors = ["Daniel Prilik <danielprilik@gmail.com>"]
+edition = "2018"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/daniel5151/gdbstub"
+rust-version = "1.88"
+
+[workspace.dependencies]
+gdbstub = { path = ".", version = "0.8.0-dev", default-features = false }
+gdbstub_arch = { path = "gdbstub_arch" }
+
+armv4t_emu = "0.1"
+bitflags = "2.3.1"
+cfg-if = "1.0"
+goblin = "0.4"
+log = "0.4"
+managed = { version = "0.8", default-features = false }
+num-traits = { version = "0.2", default-features = false }
+pastey = "0.2.1"
+pretty_env_logger = "0.4"
