@@ -1,0 +1,168 @@
+//! `target extended-remote`, and everything that comes with it.
+
+use gdbstub_e2e::*;
+
+fn extended() -> Config {
+    Config {
+        guest: true,
+        extended_mode: true,
+        ..Default::default()
+    }
+}
+
+fn exec_file() -> Session {
+    let mut s = Session::gdb(extended());
+    cmd!(s, "set remote exec-file /bin/app");
+    s
+}
+
+#[test]
+fn run_args() {
+    let mut s = Session::gdb(extended());
+    transcript!(
+        s,
+        r#"
+        > starti a "b c" d
+        @ run(None, ["a", "b c", "d"])
+        > set remote exec-file /bin/app
+        > set args
+        > starti
+        @ run(Some("/bin/app"), [])
+        "#
+    );
+}
+
+#[test]
+fn run_multi_threaded() {
+    let mut s = Session::gdb(Config {
+        threads: Threads::Multi(3),
+        ..extended()
+    });
+    transcript!(
+        s,
+        r#"
+        > set remote exec-file /bin/app
+        > starti
+        @ run(Some("/bin/app"), [])
+        > info threads
+        Thread 1.1
+        Thread 1.2
+        Thread 1.3
+        "#
+    );
+}
+
+/// A new process starts over from the beginning.
+#[test]
+fn run_restarts() {
+    let mut s = exec_file();
+    let main = s.eval("&main");
+    transcript!(
+        s,
+        "
+        > stepi
+        > starti
+        "
+    );
+    assert_eq!(s.eval("$pc"), main);
+    transcript!(
+        s,
+        r#"
+        > continue
+        exited with code 021
+        > starti
+        @ run(Some("/bin/app"), [])
+        "#
+    );
+}
+
+#[test]
+fn environment() {
+    let mut s = exec_file();
+    transcript!(
+        s,
+        r#"
+        > set environment FOO=a b
+        > set environment EMPTY=
+        > unset environment BAR
+        > starti
+        @ reset_env()
+        @ set_env(EMPTY, None)
+        @ set_env(FOO, Some("a b"))
+        @ remove_env(BAR)
+        @ run(Some("/bin/app"), [])
+        "#
+    );
+}
+
+#[test]
+fn working_dir() {
+    let mut s = exec_file();
+    transcript!(
+        s,
+        r#"
+        > set cwd /some/dir
+        > starti
+        @ cfg_working_dir(Some("/some/dir"))
+        > set cwd
+        > starti
+        @ cfg_working_dir(None)
+        "#
+    );
+}
+
+#[test]
+fn startup_with_shell() {
+    let mut s = exec_file();
+    for (setting, enabled) in [("off", false), ("on", true)] {
+        transcript!(
+            s,
+            "
+            > set startup-with-shell {setting}
+            > starti
+            @ cfg_startup_with_shell(enabled={enabled})
+            "
+        );
+    }
+}
+
+#[test]
+fn kill() {
+    let mut s = exec_file();
+    transcript!(
+        s,
+        r#"
+        > kill
+        @ kill(Some(1))
+        > starti
+        @ run(Some("/bin/app"), [])
+        > stepi
+        @ step()
+        "#
+    );
+}
+
+#[test]
+fn detach_and_attach() {
+    let mut s = exec_file();
+    transcript!(
+        s,
+        "
+        > detach
+        detached
+        > attach 1
+        @ attach(1)
+        > info inferiors
+        process 1
+        > stepi
+        @ step()
+        "
+    );
+}
+
+#[test]
+fn detach_without_extended_mode() {
+    let mut s = Session::gdb(Config::default());
+    cmd!(s, "detach");
+    assert_eq!(s.stub_exit(), "Disconnect");
+}
