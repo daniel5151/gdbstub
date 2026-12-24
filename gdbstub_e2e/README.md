@@ -9,6 +9,8 @@ cargo xtask e2e run     # run the tests
 
 `prep` only has to be run once, and will tell you if anything is missing or out of date. To only run some of the tests, pass (part of) their name. e.g: `cargo xtask e2e run breakpoints::`. Anything after a `--` is forwarded to the test binary.
 
+`cargo xtask e2e coverage` reports how much of `gdbstub` the tests exercise (`--html` for line-by-line results). It needs `rustup component add llvm-tools`. Note that rustc leaves out generic code that never gets instantiated, so lines missing from the report aren't covered either, and the real coverage is lower than shown.
+
 These tests are _not_ part of a plain `cargo test`, as they rely on specific versions of external tools.
 
 ## Dependencies

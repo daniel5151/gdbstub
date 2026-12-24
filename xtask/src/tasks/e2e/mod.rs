@@ -2,6 +2,7 @@ use crate::Xtask;
 use crate::XtaskCtx;
 use clap::Parser;
 
+mod coverage;
 mod prep;
 mod run;
 
@@ -25,6 +26,7 @@ pub struct E2e {
 enum Subcommand {
     Prep(prep::Prep),
     Run(run::Run),
+    Coverage(coverage::Coverage),
 }
 
 impl Xtask for E2e {
@@ -32,6 +34,7 @@ impl Xtask for E2e {
         match self.command {
             Subcommand::Prep(task) => task.run(ctx),
             Subcommand::Run(task) => task.run(ctx),
+            Subcommand::Coverage(task) => task.run(ctx),
         }
     }
 }
