@@ -23,7 +23,7 @@ fn rust_main() -> Result<(), i32> {
 
     let mut target = gdb::DummyTarget::new();
 
-    let conn = match conn::TcpConnection::new_localhost(9001) {
+    let conn = match conn::connect() {
         Ok(c) => c,
         Err(e) => {
             print_str("could not start TCP server:");
