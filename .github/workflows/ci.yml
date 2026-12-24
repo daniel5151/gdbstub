@@ -14,6 +14,8 @@ jobs:
             jobs: test
           - name: rustfmt (nightly)
             jobs: rustfmt
+          - name: build with the MSRV
+            jobs: msrv
     steps:
       - uses: actions/checkout@v5
       - uses: r7kamura/rust-problem-matchers@v1

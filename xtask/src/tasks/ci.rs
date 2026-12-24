@@ -11,6 +11,8 @@ use xshell::cmd;
 /// formatting changes.
 const STABLE: &str = "1.101.0";
 const NIGHTLY: &str = "nightly-2026-12-24";
+/// `rust-version` from `Cargo.toml`, which doesn't include the patch version.
+const MSRV: &str = concat!(env!("CARGO_PKG_RUST_VERSION"), ".0");
 
 /// Run the same checks as CI
 #[derive(Parser)]
@@ -27,6 +29,7 @@ pub struct Ci {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 enum Job {
     Rustfmt,
+    Msrv,
     Test,
 }
 
@@ -51,6 +54,7 @@ impl Xtask for Ci {
         for job in &jobs {
             let (version, components): (_, &[&str]) = match job {
                 Job::Rustfmt => (NIGHTLY, &["rustfmt"]),
+                Job::Msrv => (MSRV, &[]),
                 Job::Test => (STABLE, &["clippy"]),
             };
             toolchains.entry(version).or_default().extend(components);
@@ -112,6 +116,16 @@ impl Xtask for Ci {
                     cmd!(
                         sh,
                         "cargo +{NIGHTLY} fmt --manifest-path example_no_std/Cargo.toml -- --check"
+                    ),
+                ],
+                // only the libraries, as the MSRV exists for the sake of their
+                // users
+                Job::Msrv => vec![
+                    cmd!(sh, "cargo +{MSRV} check -p gdbstub --no-default-features"),
+                    cmd!(sh, "cargo +{MSRV} check -p gdbstub -p gdbstub_arch"),
+                    cmd!(
+                        sh,
+                        "cargo +{MSRV} check -p gdbstub --features=core_error,paranoid_unsafe"
                     ),
                 ],
                 Job::Test => vec![
