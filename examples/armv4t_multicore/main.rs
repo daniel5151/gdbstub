@@ -163,15 +163,18 @@ fn main() -> DynResult<()> {
 
     let mut emu = emu::Emu::new(TEST_PROGRAM_ELF)?;
 
+    let args: Vec<String> = std::env::args().collect();
+
     let connection: Box<dyn ConnectionExt<Error = std::io::Error>> = {
-        if std::env::args().nth(1) == Some("--uds".to_string()) {
+        if args.get(1).map(|s| s.as_str()) == Some("--uds") {
             #[cfg(not(unix))]
             {
                 return Err("Unix Domain Sockets can only be used on Unix".into());
             }
             #[cfg(unix)]
             {
-                Box::new(wait_for_uds("/tmp/armv4t_gdb")?)
+                let path = args.get(2).map(|s| s.as_str()).unwrap_or("/tmp/armv4t_gdb");
+                Box::new(wait_for_uds(path)?)
             }
         } else {
             Box::new(wait_for_tcp(9001)?)

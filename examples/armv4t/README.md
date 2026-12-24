@@ -20,6 +20,6 @@ cargo run --example armv4t --features=std
 
 GDB versions since \~2018 support running a debugging session over Unix Domain Sockets (UDS). Debugging over UDS can feel much snappier than debugging over loopback TCP.
 
-Running the example with the `--uds` flag will bind the GdbStub to a socket at `/tmp/armv4t_gdb`.
+Running the example with the `--uds [path]` flag will bind the GdbStub to a socket at `path` (default: `/tmp/armv4t_gdb`).
 
 This feature is only supported on Unix-like systems.
