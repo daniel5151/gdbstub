@@ -108,10 +108,10 @@ impl target::ext::tracepoints::Tracepoints for Emu {
         // Report our tracepoint
         (f)(&self.tracepoints[&tp].0);
 
-        let ret = if !self.tracepoints[&tp].1.is_empty() {
-            TracepointEnumerateStep::Source
-        } else if !self.tracepoints[&tp].2.is_empty() {
+        let ret = if !self.tracepoints[&tp].2.is_empty() {
             TracepointEnumerateStep::Action
+        } else if !self.tracepoints[&tp].1.is_empty() {
+            TracepointEnumerateStep::Source
         } else {
             TracepointEnumerateStep::Done
         };
