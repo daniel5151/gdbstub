@@ -242,7 +242,8 @@ Additionally, while not _strict_ blockers to `1.0.0`, it would be good to explor
 
 -   [ ] Should `gdbstub` commit to a MSRV?
 -   [ ] Remove lingering instances of `RawRegId` from `gdbstub_arch` ([\#29](https://github.com/daniel5151/gdbstub/issues/29))
--   [x] Exposing `async/await` interfaces (particularly wrt. handling GDB client interrupts) ([\#36](https://github.com/daniel5151/gdbstub/issues/36))
+-   [x] Exposing `async/await` Connection support (particularly wrt. handling GDB client interrupts) ([\#36](https://github.com/daniel5151/gdbstub/issues/36))
+-   [ ] Exposing `async/await` `Target` handler support ([\#159](https://github.com/daniel5151/gdbstub/issues/159))
 -   [ ] How/if to support [LLDB extensions](https://raw.githubusercontent.com/llvm-mirror/lldb/master/docs/lldb-gdb-remote.txt) ([\#99](https://github.com/daniel5151/gdbstub/issues/99))
 -   [ ] Supporting multi-arch debugging via a single target
     -   e.g: debugging x86 and ARM processes on macOS
