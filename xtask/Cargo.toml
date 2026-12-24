@@ -15,6 +15,7 @@ log.workspace = true
 object = { workspace = true, features = ["read_core", "elf", "std"] }
 regex.workspace = true
 rustc-demangle = { workspace = true, features = ["std"] }
+which.workspace = true
 xshell.workspace = true
 zerocopy = { workspace = true, features = ["derive"] }
 

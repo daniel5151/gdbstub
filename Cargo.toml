@@ -86,6 +86,7 @@ pretty_env_logger = "0.4"
 regex = "1.13"
 rustc-demangle = "0.1"
 tempfile = "3"
+which = "8.0"
 xshell = "0.2"
 zerocopy = "0.8"
 

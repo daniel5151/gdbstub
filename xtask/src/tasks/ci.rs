@@ -18,7 +18,8 @@ const MSRV: &str = concat!(env!("CARGO_PKG_RUST_VERSION"), ".0");
 /// Run the same checks as CI
 #[derive(Parser)]
 pub struct Ci {
-    /// Install the toolchains that the jobs need first, using `rustup`.
+    /// Install whatever the jobs need first: toolchains using `rustup`, and
+    /// debuggers using `apt` (Ubuntu 24.04 only).
     #[clap(long)]
     install: bool,
 
@@ -32,6 +33,7 @@ enum Job {
     Rustfmt,
     Msrv,
     Test,
+    E2e,
 }
 
 impl Xtask for Ci {
@@ -57,6 +59,7 @@ impl Xtask for Ci {
                 Job::Rustfmt => (NIGHTLY, &["rustfmt"], &[]),
                 Job::Msrv => (MSRV, &[], &[]),
                 Job::Test => (STABLE, &["clippy"], &TARGETS),
+                Job::E2e => (STABLE, &[], &[]),
             };
             let toolchain = toolchains.entry(version).or_default();
             toolchain.0.extend(components);
@@ -122,6 +125,7 @@ impl Xtask for Ci {
             anyhow::bail!("missing dependencies");
         }
 
+        let install = self.install.then_some("--install");
         for job in jobs {
             #[rustfmt::skip]
             let steps = match job {
@@ -148,6 +152,10 @@ impl Xtask for Ci {
                     cmd!(sh, "cargo +{STABLE} xtask codegen check-vtables"),
                     cmd!(sh, "cargo +{STABLE} doc --workspace --features=std")
                         .env("RUSTDOCFLAGS", "-Dwarnings"),
+                ],
+                Job::E2e => vec![
+                    cmd!(sh, "cargo +{STABLE} xtask e2e prep {install...}"),
+                    cmd!(sh, "cargo +{STABLE} xtask e2e run"),
                 ],
             };
             for cmd in steps {

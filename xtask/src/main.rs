@@ -47,6 +47,7 @@ struct Cli {
 enum Commands {
     Ci(tasks::Ci),
     Codegen(tasks::Codegen),
+    E2e(tasks::E2e),
 }
 
 fn main() -> ExitCode {
@@ -75,5 +76,6 @@ fn try_main() -> anyhow::Result<()> {
     match cli.command {
         Commands::Ci(task) => task.run(ctx),
         Commands::Codegen(task) => task.run(ctx),
+        Commands::E2e(task) => task.run(ctx),
     }
 }

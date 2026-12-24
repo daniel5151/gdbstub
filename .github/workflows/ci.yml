@@ -5,13 +5,15 @@ name: ci
 jobs:
   ci:
     name: ${{ matrix.name }}
+    # pinning the ubuntu version simplifies installing a precise GDB / LLDB
+    # version from apt.
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: clippy + tests + docs
-            jobs: test
+            jobs: test e2e
           - name: rustfmt (nightly)
             jobs: rustfmt
           - name: build with the MSRV
