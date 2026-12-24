@@ -46,6 +46,7 @@ struct Cli {
 enum Commands {
     Ci(tasks::Ci),
     DeadCodeElim(tasks::DeadCodeElim),
+    NoStd(tasks::NoStd),
 }
 
 fn main() -> ExitCode {
@@ -74,5 +75,6 @@ fn try_main() -> anyhow::Result<()> {
     match cli.command {
         Commands::Ci(task) => task.run(ctx),
         Commands::DeadCodeElim(task) => task.run(ctx),
+        Commands::NoStd(task) => task.run(ctx),
     }
 }

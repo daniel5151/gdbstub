@@ -124,7 +124,7 @@ impl Xtask for Ci {
                     ),
                     cmd!(sh, "cargo +{STABLE} test --workspace --features=std"),
                     // fails if there's a panic in example_no_std
-                    cmd!(sh, "bash example_no_std/dump_asm.sh"),
+                    cmd!(sh, "cargo +{STABLE} xtask no-std dump-asm"),
                     cmd!(sh, "cargo +{STABLE} doc --workspace --features=std")
                         .env("RUSTDOCFLAGS", "-Dwarnings"),
                 ],

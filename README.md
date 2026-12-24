@@ -206,7 +206,7 @@ The following list exhaustively documents all uses of `unsafe` in `gdbstub`:
 
 Ideally, the Rust compiler would have some way to opt-in to a strict "no-panic" mode. Unfortunately, at the time of writing (2022/04/24), no such mode exists. As such, the only way to avoid the Rust compiler + stdlib's implicit panics is by being _very careful_ when writing code, and _manually checking_ that those panicking paths get optimized out!
 
-And when I say "manually checking", I mean [checking generated asm output](example_no_std/dump_asm.sh).
+And when I say "manually checking", I mean checking generated asm output (via `cargo xtask no-std dump-asm`).
 
 Why even go through this effort?
 

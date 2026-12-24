@@ -80,6 +80,7 @@ num-traits = { version = "0.2", default-features = false }
 pastey = "0.2.1"
 pretty_env_logger = "0.4"
 regex = "1.13"
+rustc-demangle = "0.1"
 xshell = "0.2"
 
 [workspace.lints.rust]

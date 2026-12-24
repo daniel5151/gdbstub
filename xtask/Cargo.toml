@@ -13,6 +13,7 @@ env_logger.workspace = true
 fs-err.workspace = true
 log.workspace = true
 regex.workspace = true
+rustc-demangle = { workspace = true, features = ["std"] }
 xshell.workspace = true
 
 [lints]
