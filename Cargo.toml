@@ -53,7 +53,7 @@ name = "armv4t_multicore"
 required-features = ["std"]
 
 [workspace]
-members = ["gdbstub_arch", "xtask"]
+members = ["gdbstub_arch", "gdbstub_e2e", "xtask"]
 exclude = ["example_no_std"]
 
 [workspace.package]
@@ -76,6 +76,7 @@ cfg-if = "1.0"
 clap = "4.6"
 env_logger = { version = "0.11", default-features = false }
 fs-err = "3.0"
+linkme = "0.3"
 log = "0.4"
 managed = { version = "0.8", default-features = false }
 num-traits = { version = "0.2", default-features = false }
@@ -84,6 +85,7 @@ pastey = "0.2.1"
 pretty_env_logger = "0.4"
 regex = "1.13"
 rustc-demangle = "0.1"
+tempfile = "3"
 xshell = "0.2"
 zerocopy = "0.8"
 

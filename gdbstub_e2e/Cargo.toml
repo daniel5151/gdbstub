@@ -1,0 +1,19 @@
+[package]
+name = "gdbstub_e2e"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "End-to-end tests that drive gdbstub using real GDB / LLDB clients"
+publish = false
+
+[dependencies]
+gdbstub = { workspace = true, default-features = true }
+gdbstub_arch.workspace = true
+
+armv4t_emu.workspace = true
+armv4t_machine.workspace = true
+linkme.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

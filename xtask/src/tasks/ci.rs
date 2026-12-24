@@ -141,7 +141,8 @@ impl Xtask for Ci {
                     cmd!(sh, "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml"),
                     // (make sure the baremetal example_no_std target builds)
                     cmd!(sh, "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml --target thumbv7m-none-eabi"),
-                    cmd!(sh, "cargo +{STABLE} test --workspace --features=std"),
+                    // NOTE: e2e tests have external deps, and are run separately
+                    cmd!(sh, "cargo +{STABLE} test --workspace --exclude gdbstub_e2e --features=std"),
                     cmd!(sh, "cargo +{STABLE} xtask codegen check-panics"),
                     cmd!(sh, "cargo +{STABLE} xtask codegen check-dead-code"),
                     cmd!(sh, "cargo +{STABLE} xtask codegen check-vtables"),
