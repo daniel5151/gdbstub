@@ -1,4 +1,5 @@
 use super::DisconnectReason;
+use super::State;
 use super::prelude::*;
 use crate::FAKE_PID;
 use crate::SINGLE_THREAD_TID;
@@ -337,12 +338,15 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
                 HandlerStatus::NeedsOk
             }
+            // unlike `vKill`, `k` doesn't have a response
+            Base::k(_) if target.support_extended_mode().is_none() => {
+                HandlerStatus::NoResponse(State::Disconnect(DisconnectReason::Kill))
+            }
             Base::k(_) | Base::vKill(_) => {
-                match target.support_extended_mode() {
+                let should_terminate = match target.support_extended_mode() {
                     // When not running in extended mode, stop the `GdbStub` and
                     // disconnect.
-                    None => HandlerStatus::Disconnect(DisconnectReason::Kill),
-
+                    None => true,
                     // When running in extended mode, a kill command does not
                     // necessarily result in a disconnect...
                     Some(ops) => {
@@ -351,16 +355,20 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                             _ => None,
                         };
 
-                        let should_terminate = ops.kill(pid).handle_error()?;
-                        if should_terminate.into_bool() {
-                            // manually write OK, since we need to return a
-                            // DisconnectReason
-                            res.write_str("OK")?;
-                            HandlerStatus::Disconnect(DisconnectReason::Kill)
-                        } else {
-                            HandlerStatus::NeedsOk
-                        }
+                        ops.kill(pid).handle_error()?.into_bool()
                     }
+                };
+
+                // in extended mode, this responds to `k` as well: GDB only
+                // sends it if `vKill` is disabled, but LLDB always does, and
+                // waits for a response
+                if should_terminate {
+                    // manually write OK, since we need to return a
+                    // DisconnectReason
+                    res.write_str("OK")?;
+                    HandlerStatus::Disconnect(DisconnectReason::Kill)
+                } else {
+                    HandlerStatus::NeedsOk
                 }
             }
             Base::D(cmd) => {

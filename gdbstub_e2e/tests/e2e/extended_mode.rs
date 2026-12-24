@@ -214,3 +214,22 @@ fn detach_without_extended_mode() {
     cmd!(s, "detach");
     assert_eq!(s.stub_exit(), "Disconnect");
 }
+
+#[test]
+fn kill_without_extended_mode() {
+    let mut s = Session::gdb(Config::default());
+    cmd!(s, "kill");
+    assert_eq!(s.stub_exit(), "Kill");
+}
+
+/// GDB only uses `k` if `vKill` is disabled.
+#[test]
+fn kill_using_k_without_extended_mode() {
+    let mut s = Session::launch(Client::Gdb, Config::default());
+    cmd!(s, "set remote kill-packet off");
+    // GDB refuses to use `k` if it can tell processes apart
+    cmd!(s, "set remote multiprocess-feature-packet off");
+    s.connect();
+    cmd!(s, "kill");
+    assert_eq!(s.stub_exit(), "Kill");
+}

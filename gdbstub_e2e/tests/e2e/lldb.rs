@@ -230,6 +230,16 @@ fn kill() {
     assert_eq!(s.stub_exit(), "Kill");
 }
 
+/// LLDB waits for a response to `k`, even though the protocol doesn't have one.
+#[test]
+fn kill_in_extended_mode() {
+    let mut s = Session::lldb(Config {
+        extended_mode: true,
+        ..config()
+    });
+    cmd!(s, "process kill").calls(&["kill(None)"]);
+}
+
 /// Registers can also be described with a target XML.
 #[test]
 fn target_xml() {
