@@ -1,4 +1,4 @@
-use crate::print_str::print_str;
+use crate::arch::print_str;
 use gdbstub::common::Signal;
 use gdbstub::common::Tid;
 use gdbstub::target;

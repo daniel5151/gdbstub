@@ -84,3 +84,15 @@ impl Connection for Conn {
         Ok(())
     }
 }
+
+pub fn print_str(s: &str) {
+    unsafe {
+        libc::write(1, s.as_ptr().cast(), s.len());
+        libc::write(1, "\n".as_ptr().cast(), 1);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn main(_argc: isize, _argv: *const *const u8) -> isize {
+    crate::rust_main().map_or_else(|e| e as isize, |()| 0)
+}

@@ -4,17 +4,18 @@
 #![no_std]
 #![no_main]
 
-use crate::print_str::print_str;
+use crate::arch::print_str;
 use gdbstub::stub::DisconnectReason;
 use gdbstub::stub::GdbStubBuilder;
 use gdbstub::stub::state_machine::GdbStubStateMachine;
 
-mod conn;
+mod arch;
 mod gdb;
-mod print_str;
 
 #[panic_handler]
-fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
+fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    // keep the location from being optimized out
+    core::hint::black_box(info.location());
     loop {}
 }
 
@@ -23,7 +24,7 @@ fn rust_main() -> Result<(), i32> {
 
     let mut target = gdb::DummyTarget::new();
 
-    let conn = match conn::connect() {
+    let conn = match arch::connect() {
         Ok(c) => c,
         Err(e) => {
             print_str("could not start TCP server:");
@@ -77,13 +78,4 @@ fn rust_main() -> Result<(), i32> {
     }
 
     Ok(())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn main(_argc: isize, _argv: *const *const u8) -> isize {
-    if let Err(e) = rust_main() {
-        return e as isize;
-    }
-
-    0
 }

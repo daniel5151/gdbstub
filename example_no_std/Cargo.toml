@@ -11,8 +11,10 @@ __dead_code_marker = ["gdbstub/__dead_code_marker"]
 gdbstub = { path = "../", default-features = false }
 gdbstub_arch = { path = "../gdbstub_arch", default-features = false }
 
-libc = { version = "0.2", default-features = false }
 log = { version = "0.4", features = ["release_max_level_off"] }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+libc = { version = "0.2", default-features = false }
 
 # the same as in the workspace, which this isn't a part of, as panic strategies
 # can only be set for an entire workspace
