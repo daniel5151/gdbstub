@@ -40,7 +40,7 @@ paranoid_unsafe = []
 core_error = []
 
 # INTERNAL: enables the `__dead_code_marker!` macro.
-# used as part of the `scripts/test_dead_code_elim.sh`
+# used as part of `cargo xtask dead-code-elim`
 __dead_code_marker = []
 
 [[example]]
@@ -52,7 +52,7 @@ name = "armv4t_multicore"
 required-features = ["std"]
 
 [workspace]
-members = ["gdbstub_arch"]
+members = ["gdbstub_arch", "xtask"]
 exclude = ["example_no_std"]
 
 [workspace.package]
@@ -66,15 +66,21 @@ rust-version = "1.88"
 gdbstub = { path = ".", version = "0.8.0-dev", default-features = false }
 gdbstub_arch = { path = "gdbstub_arch" }
 
+anyhow = "1.0"
 armv4t_emu = "0.1"
 bitflags = "2.3.1"
 cfg-if = "1.0"
+clap = "4.6"
+env_logger = { version = "0.11", default-features = false }
+fs-err = "3.0"
 goblin = "0.4"
 log = "0.4"
 managed = { version = "0.8", default-features = false }
 num-traits = { version = "0.2", default-features = false }
 pastey = "0.2.1"
 pretty_env_logger = "0.4"
+regex = "1.13"
+xshell = "0.2"
 
 [workspace.lints.rust]
 # groups need a lower priority than individual lints, so that they get applied

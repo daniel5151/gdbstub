@@ -24,9 +24,8 @@ pub fn black_box<T>(dummy: T) -> T {
 /// to dead-code-eliminate the packet parsing / handling code associated with
 /// unimplemented protocol extensions.
 ///
-/// e.g: if the target didn't implement the `MonitorCmd` extension, then running
-/// the unix command `strings <finalbinary> | grep "<qRcmd,"` should return no
-/// results.
+/// e.g: if the target of the `armv4t` example didn't implement the `MonitorCmd`
+/// extension, then `cargo xtask dead-code-elim armv4t qRcmd` should pass.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __dead_code_marker {

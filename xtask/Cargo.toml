@@ -1,0 +1,19 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Repo automation for gdbstub (run via `cargo xtask`)"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true, features = ["derive"] }
+env_logger.workspace = true
+fs-err.workspace = true
+log.workspace = true
+regex.workspace = true
+xshell.workspace = true
+
+[lints]
+workspace = true
