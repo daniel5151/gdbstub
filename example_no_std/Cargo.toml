@@ -2,7 +2,7 @@
 name = "gdbstub-nostd"
 version = "0.1.0"
 authors = ["Daniel Prilik <danielprilik@gmail.com>"]
-edition = "2018"
+edition = "2024"
 
 [features]
 __dead_code_marker = ["gdbstub/__dead_code_marker"]

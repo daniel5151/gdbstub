@@ -79,7 +79,7 @@ fn rust_main() -> Result<(), i32> {
     Ok(())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn main(_argc: isize, _argv: *const *const u8) -> isize {
     if let Err(e) = rust_main() {
         return e as isize;

@@ -30,7 +30,7 @@ impl PeekExt for UnixStream {
         type size_t = usize;
         type ssize_t = isize;
         const MSG_PEEK: c_int = 2;
-        extern "C" {
+        unsafe extern "C" {
             fn recv(socket: c_int, buf: *mut c_void, len: size_t, flags: c_int) -> ssize_t;
         }
 

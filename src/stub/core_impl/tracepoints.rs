@@ -290,7 +290,7 @@ impl ExperimentStatus<'_> {
             Running => { /* unreachable */ }
             NotRunning => { /* no information */ }
             NotRun => res.write_str(";tnotrun:0")?,
-            Stop(ref t) => match t {
+            Stop(t) => match t {
                 Some(text) => {
                     res.write_str(";tstop:")?;
                     res.write_hex_buf(text)?;
