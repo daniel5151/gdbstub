@@ -2,6 +2,7 @@ use crate::emu::Emu;
 use crate::emu::ExecMode;
 use armv4t_emu::Memory;
 use armv4t_emu::reg;
+use armv4t_machine::Action;
 use core::convert::TryInto;
 use gdbstub::common::Signal;
 use gdbstub::target;
@@ -194,7 +195,7 @@ impl SingleThreadBase for Emu {
             .selected_frame
             .and_then(|selected| self.traceframes.get(selected))
             .map(|frame| frame.snapshot)
-            .unwrap_or_else(|| self.cpu);
+            .unwrap_or_else(|| self.machine.cpus[0]);
         let mode = cpu.mode();
 
         for (i, reg) in regs.core.r.iter_mut().enumerate() {
@@ -215,15 +216,16 @@ impl SingleThreadBase for Emu {
             // we can't modify registers in a tracepoint frame
             return Err(TargetError::NonFatal);
         }
-        let mode = self.cpu.mode();
+        let cpu = &mut self.machine.cpus[0];
+        let mode = cpu.mode();
 
         for i in 0..13 {
-            self.cpu.reg_set(mode, i, regs.core.r[i as usize]);
+            cpu.reg_set(mode, i, regs.core.r[i as usize]);
         }
-        self.cpu.reg_set(mode, reg::SP, regs.core.sp);
-        self.cpu.reg_set(mode, reg::LR, regs.core.lr);
-        self.cpu.reg_set(mode, reg::PC, regs.core.pc);
-        self.cpu.reg_set(mode, reg::CPSR, regs.core.cpsr);
+        cpu.reg_set(mode, reg::SP, regs.core.sp);
+        cpu.reg_set(mode, reg::LR, regs.core.lr);
+        cpu.reg_set(mode, reg::PC, regs.core.pc);
+        cpu.reg_set(mode, reg::CPSR, regs.core.cpsr);
 
         self.custom_reg = regs.custom;
 
@@ -247,7 +249,7 @@ impl SingleThreadBase for Emu {
         // this is a simple emulator, with RAM covering the entire 32 bit
         // address space
         for (addr, val) in (start_addr..).zip(data.iter_mut()) {
-            *val = self.mem.r8(addr)
+            *val = self.machine.mem.r8(addr)
         }
         Ok(data.len())
     }
@@ -261,7 +263,7 @@ impl SingleThreadBase for Emu {
         // this is a simple emulator, with RAM covering the entire 32 bit
         // address space
         for (addr, val) in (start_addr..).zip(data.iter().copied()) {
-            self.mem.w8(addr, val)
+            self.machine.mem.w8(addr, val)
         }
         Ok(())
     }
@@ -294,7 +296,7 @@ impl SingleThreadResume for Emu {
             return Err("no support for continuing with signal");
         }
 
-        self.exec_mode = ExecMode::Continue;
+        self.exec_mode = ExecMode::Forward(Action::Continue);
 
         Ok(())
     }
@@ -334,7 +336,7 @@ impl target::ext::base::singlethread::SingleThreadSingleStep for Emu {
             return Err("no support for stepping with signal");
         }
 
-        self.exec_mode = ExecMode::Step;
+        self.exec_mode = ExecMode::Forward(Action::Step);
 
         Ok(())
     }
@@ -350,7 +352,8 @@ impl target::ext::base::single_register_access::SingleRegisterAccess for Emu {
         match reg_id {
             custom_arch::ArmCoreRegIdCustom::Core(reg_id) => {
                 if let Some(i) = cpu_reg_id(reg_id) {
-                    let w = self.cpu.reg_get(self.cpu.mode(), i);
+                    let cpu = &self.machine.cpus[0];
+                    let w = cpu.reg_get(cpu.mode(), i);
                     buf.copy_from_slice(&w.to_le_bytes());
                     Ok(buf.len())
                 } else {
@@ -388,7 +391,8 @@ impl target::ext::base::single_register_access::SingleRegisterAccess for Emu {
         match reg_id {
             custom_arch::ArmCoreRegIdCustom::Core(reg_id) => {
                 if let Some(i) = cpu_reg_id(reg_id) {
-                    self.cpu.reg_set(self.cpu.mode(), i, w);
+                    let cpu = &mut self.machine.cpus[0];
+                    cpu.reg_set(cpu.mode(), i, w);
                     Ok(())
                 } else {
                     Err(().into())
@@ -407,29 +411,21 @@ impl target::ext::base::single_register_access::SingleRegisterAccess for Emu {
 
 impl target::ext::base::reverse_exec::ReverseCont for Emu {
     fn reverse_cont(&mut self) -> Result<(), Self::Error> {
-        // FIXME: actually implement reverse step
-        eprintln!(
-            "FIXME: Not actually reverse-continuing. Performing forwards continue instead..."
-        );
-        self.exec_mode = ExecMode::Continue;
+        self.exec_mode = ExecMode::Reverse(Action::Continue);
         Ok(())
     }
 }
 
 impl target::ext::base::reverse_exec::ReverseStep for Emu {
     fn reverse_step(&mut self, _tid: ()) -> Result<(), Self::Error> {
-        // FIXME: actually implement reverse step
-        eprintln!(
-            "FIXME: Not actually reverse-stepping. Performing single forwards step instead..."
-        );
-        self.exec_mode = ExecMode::Step;
+        self.exec_mode = ExecMode::Reverse(Action::Step);
         Ok(())
     }
 }
 
 impl target::ext::base::singlethread::SingleThreadRangeStepping for Emu {
     fn resume_range_step(&mut self, start: u32, end: u32) -> Result<(), Self::Error> {
-        self.exec_mode = ExecMode::RangeStep(start, end);
+        self.exec_mode = ExecMode::Forward(Action::RangeStep(start, end));
         Ok(())
     }
 }

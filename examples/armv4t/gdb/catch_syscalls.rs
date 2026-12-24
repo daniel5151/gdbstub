@@ -1,4 +1,5 @@
 use crate::gdb::Emu;
+use armv4t_machine::CatchSyscalls;
 use gdbstub::target;
 use gdbstub::target::ext::catch_syscalls::SyscallNumbers;
 
@@ -10,18 +11,15 @@ impl target::ext::catch_syscalls::CatchSyscalls for Emu {
         &mut self,
         filter: Option<SyscallNumbers<'_, u32>>,
     ) -> target::TargetResult<(), Self> {
-        match filter {
-            Some(numbers) => eprintln!(
-                "Enabled catching syscalls: {:?}",
-                numbers.collect::<Vec<u32>>()
-            ),
-            None => eprintln!("Enabled catching all syscalls"),
-        }
+        self.machine.catch_syscalls = match filter {
+            Some(numbers) => CatchSyscalls::Only(numbers.collect()),
+            None => CatchSyscalls::All,
+        };
         Ok(())
     }
 
     fn disable_catch_syscalls(&mut self) -> target::TargetResult<(), Self> {
-        eprintln!("Disabled catching syscalls");
+        self.machine.catch_syscalls = CatchSyscalls::None;
         Ok(())
     }
 }

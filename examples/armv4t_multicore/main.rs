@@ -1,8 +1,11 @@
 //! An incredibly simple emulator to run elf binaries compiled with
 //! `arm-none-eabi-cc -march=armv4t`. Uses a dual-core architecture to show off
-//! `gdbstub`'s multi-process support. It's not modeled after any real-world
+//! `gdbstub`'s multithreading support. It's not modeled after any real-world
 //! system.
 
+use armv4t_machine::Action;
+use armv4t_machine::Stop;
+use armv4t_machine::WatchKind as MachineWatchKind;
 use gdbstub::common::Signal;
 use gdbstub::conn::Connection;
 use gdbstub::conn::ConnectionExt;
@@ -23,7 +26,6 @@ static TEST_PROGRAM_ELF: &[u8] = include_bytes!("test_bin/test.elf");
 
 mod emu;
 mod gdb;
-mod mem_sniffer;
 
 fn wait_for_tcp(port: u16) -> DynResult<TcpStream> {
     let sockaddr = format!("127.0.0.1:{}", port);
@@ -114,12 +116,17 @@ impl run_blocking::BlockingEventLoop for EmuGdbEventLoop {
                     .map_err(run_blocking::WaitForStopReasonError::Connection)?;
                 Ok(simple_stub.incoming_data(target, byte))
             }
-            emu::RunEvent::Event(event, cpuid) => {
+            emu::RunEvent::Interrupted => {
+                Ok(simple_stub
+                    .report_stop(target, |report_stop| report_stop.signal(Signal::SIGINT)))
+            }
+            emu::RunEvent::Stop(stop, cpuid) => {
                 // example of using the console writer to print a message to the
                 // GDB console when the target finishes running.
-                if matches!(event, emu::Event::Halted) {
+                if matches!(stop, Stop::Exited(_)) {
                     let mut out = simple_stub.console_writer(target);
-                    let ret = target.cpu.reg_get(armv4t_emu::Mode::User, 0);
+                    let ret =
+                        target.machine.cpus[cpuid as usize].reg_get(armv4t_emu::Mode::User, 0);
                     gdbstub::outputln!(out, "Program completed. Return value: {}", ret);
                 }
 
@@ -128,16 +135,28 @@ impl run_blocking::BlockingEventLoop for EmuGdbEventLoop {
                     use gdbstub::target::ext::breakpoints::WatchKind;
 
                     let tid = gdb::cpuid_to_tid(cpuid);
-                    match event {
-                        emu::Event::DoneStep => report_stop.done_step(),
-                        emu::Event::Interrupted => report_stop.signal(Signal::SIGINT),
-                        emu::Event::Halted => report_stop.terminated(Signal::SIGSTOP),
-                        emu::Event::Break => report_stop.swbreak(tid)?.done(),
-                        emu::Event::WatchWrite(addr) => {
-                            report_stop.watch(tid, WatchKind::Write, addr)?.done()
+                    match stop {
+                        Stop::Exited(code) => report_stop.exited(code),
+                        // we don't support hardware breakpoints, so there are
+                        // none to hit
+                        Stop::SwBreak | Stop::HwBreak => report_stop.swbreak(tid)?.done(),
+                        Stop::Watch(kind, addr) => {
+                            let kind = match kind {
+                                MachineWatchKind::Read => WatchKind::Read,
+                                MachineWatchKind::Write => WatchKind::Write,
+                                MachineWatchKind::ReadWrite => WatchKind::ReadWrite,
+                            };
+                            report_stop.watch(tid, kind, addr)?.done()
                         }
-                        emu::Event::WatchRead(addr) => {
-                            report_stop.watch(tid, WatchKind::Read, addr)?.done()
+                        // `done_step` can't say which thread it was that
+                        // stopped. Neither syscall catchpoints nor reverse
+                        // execution are supported, so nothing else is expected
+                        // to end up here.
+                        Stop::Step
+                        | Stop::SyscallEntry(_)
+                        | Stop::SyscallReturn(_)
+                        | Stop::HistoryStart => {
+                            report_stop.signal_with_thread(Signal::SIGTRAP, tid)?.done()
                         }
                     }
                 }))
@@ -187,7 +206,12 @@ fn main() -> DynResult<()> {
         Ok(disconnect_reason) => match disconnect_reason {
             DisconnectReason::Disconnect => {
                 println!("GDB client has disconnected. Running to completion...");
-                while emu.step() != Some((emu::Event::Halted, emu::CpuId::Cpu)) {}
+                // nobody's left to handle them. Watchpoints in particular would
+                // keep the guest from making progress, as they trigger before
+                // the access happens
+                emu.machine.clear_breakpoints();
+                emu.exec_mode = [Some(Action::Continue); 2];
+                while !matches!(emu.step(), Some((Stop::Exited(_), _))) {}
             }
             DisconnectReason::TargetExited(code) => {
                 println!("Target exited with code {}!", code)
@@ -212,7 +236,7 @@ fn main() -> DynResult<()> {
         }
     }
 
-    let ret = emu.cpu.reg_get(armv4t_emu::Mode::User, 0);
+    let ret = emu.machine.cpus[0].reg_get(armv4t_emu::Mode::User, 0);
     println!("Program completed. Return value: {}", ret);
 
     Ok(())

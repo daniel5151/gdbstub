@@ -2,6 +2,9 @@
 //! `arm-none-eabi-cc -march=armv4t`. It's not modeled after any real-world
 //! system.
 
+use armv4t_machine::Action;
+use armv4t_machine::Stop;
+use armv4t_machine::WatchKind as MachineWatchKind;
 use gdbstub::common::Signal;
 use gdbstub::conn::Connection;
 use gdbstub::conn::ConnectionExt;
@@ -22,7 +25,6 @@ const TEST_PROGRAM_ELF: &[u8] = include_bytes!("test_bin/test.elf");
 
 mod emu;
 mod gdb;
-mod mem_sniffer;
 
 fn wait_for_tcp(port: u16) -> DynResult<TcpStream> {
     let sockaddr = format!("127.0.0.1:{}", port);
@@ -116,28 +118,45 @@ impl run_blocking::BlockingEventLoop for EmuGdbEventLoop {
             emu::RunEvent::Event(event) => {
                 // example of using the console writer to print a message to the
                 // GDB console when the target finishes running.
-                if matches!(event, emu::Event::Halted) {
+                if matches!(event, emu::Event::Stop(Stop::Exited(_))) {
                     let mut out = simple_stub.console_writer(target);
-                    let ret = target.cpu.reg_get(armv4t_emu::Mode::User, 0);
+                    let ret = target.machine.cpus[0].reg_get(armv4t_emu::Mode::User, 0);
                     gdbstub::outputln!(out, "Program completed. Return value: {}", ret);
                 }
 
                 // translate emulator stop reason into GDB stop reason
                 Ok(simple_stub.report_stop(target, |report_stop| {
+                    use gdbstub::target::ext::base::reverse_exec::ReplayLogPosition;
                     use gdbstub::target::ext::breakpoints::WatchKind;
+                    use gdbstub::target::ext::catch_syscalls::CatchSyscallPosition;
 
-                    match event {
-                        emu::Event::DoneStep => report_stop.done_step(),
-                        emu::Event::Interrupted => report_stop.signal(Signal::SIGINT),
-                        emu::Event::Halted => report_stop.terminated(Signal::SIGSTOP),
-                        emu::Event::Break => report_stop.swbreak(())?.done(),
-                        emu::Event::WatchWrite(addr) => {
-                            report_stop.watch((), WatchKind::Write, addr)?.done()
+                    let stop = match event {
+                        emu::Event::Stop(stop) => stop,
+                        emu::Event::Interrupted => return report_stop.signal(Signal::SIGINT),
+                        emu::Event::Exec(path) => return report_stop.exec(path)?.done(),
+                    };
+                    match stop {
+                        Stop::Step => report_stop.done_step(),
+                        Stop::Exited(code) => report_stop.exited(code),
+                        Stop::SwBreak => report_stop.swbreak(())?.done(),
+                        Stop::HwBreak => report_stop.hwbreak(())?.done(),
+                        Stop::Watch(kind, addr) => {
+                            let kind = match kind {
+                                MachineWatchKind::Read => WatchKind::Read,
+                                MachineWatchKind::Write => WatchKind::Write,
+                                MachineWatchKind::ReadWrite => WatchKind::ReadWrite,
+                            };
+                            report_stop.watch((), kind, addr)?.done()
                         }
-                        emu::Event::WatchRead(addr) => {
-                            report_stop.watch((), WatchKind::Read, addr)?.done()
-                        }
-                        emu::Event::Exec(path) => report_stop.exec(path)?.done(),
+                        Stop::SyscallEntry(num) => report_stop
+                            .catch_syscall(None, num, CatchSyscallPosition::Entry)?
+                            .done(),
+                        Stop::SyscallReturn(num) => report_stop
+                            .catch_syscall(None, num, CatchSyscallPosition::Return)?
+                            .done(),
+                        Stop::HistoryStart => report_stop
+                            .replay_log(Some(()), ReplayLogPosition::Begin)?
+                            .done(),
                     }
                 }))
             }
@@ -186,7 +205,11 @@ fn main() -> DynResult<()> {
         Ok(disconnect_reason) => match disconnect_reason {
             DisconnectReason::Disconnect => {
                 println!("GDB client has disconnected. Running to completion...");
-                while emu.step() != Some(emu::Event::Halted) {}
+                // nobody's left to handle them. Watchpoints in particular would
+                // keep the guest from making progress, as they trigger before
+                // the access happens
+                emu.machine.clear_breakpoints();
+                while !matches!(emu.machine.exec(0, Action::Continue), Some(Stop::Exited(_))) {}
             }
             DisconnectReason::TargetExited(code) => {
                 println!("Target exited with code {}!", code)
@@ -211,7 +234,7 @@ fn main() -> DynResult<()> {
         }
     }
 
-    let ret = emu.cpu.reg_get(armv4t_emu::Mode::User, 0);
+    let ret = emu.machine.cpus[0].reg_get(armv4t_emu::Mode::User, 0);
     println!("Program completed. Return value: {}", ret);
 
     Ok(())

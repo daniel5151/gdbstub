@@ -1,8 +1,9 @@
 use crate::emu::CpuId;
 use crate::emu::Emu;
-use crate::emu::ExecMode;
 use armv4t_emu::Memory;
 use armv4t_emu::reg;
+use armv4t_machine::Action;
+use armv4t_machine::Watchpoint;
 use gdbstub::common::Signal;
 use gdbstub::common::Tid;
 use gdbstub::target;
@@ -52,10 +53,8 @@ impl MultiThreadBase for Emu {
         regs: &mut gdbstub_arch::arm::reg::ArmCoreRegs,
         tid: Tid,
     ) -> TargetResult<(), Self> {
-        let cpu = match tid_to_cpuid(tid).map_err(TargetError::Fatal)? {
-            CpuId::Cpu => &mut self.cpu,
-            CpuId::Cop => &mut self.cop,
-        };
+        let id = tid_to_cpuid(tid).map_err(TargetError::Fatal)?;
+        let cpu = &mut self.machine.cpus[id as usize];
 
         let mode = cpu.mode();
 
@@ -75,10 +74,8 @@ impl MultiThreadBase for Emu {
         regs: &gdbstub_arch::arm::reg::ArmCoreRegs,
         tid: Tid,
     ) -> TargetResult<(), Self> {
-        let cpu = match tid_to_cpuid(tid).map_err(TargetError::Fatal)? {
-            CpuId::Cpu => &mut self.cpu,
-            CpuId::Cop => &mut self.cop,
-        };
+        let id = tid_to_cpuid(tid).map_err(TargetError::Fatal)?;
+        let cpu = &mut self.machine.cpus[id as usize];
 
         let mode = cpu.mode();
 
@@ -100,7 +97,7 @@ impl MultiThreadBase for Emu {
         _tid: Tid, // same address space for each core
     ) -> TargetResult<usize, Self> {
         for (addr, val) in (start_addr..).zip(data.iter_mut()) {
-            *val = self.mem.r8(addr)
+            *val = self.machine.mem.r8(addr)
         }
         Ok(data.len())
     }
@@ -112,7 +109,7 @@ impl MultiThreadBase for Emu {
         _tid: Tid, // same address space for each core
     ) -> TargetResult<(), Self> {
         for (addr, val) in (start_addr..).zip(data.iter().copied()) {
-            self.mem.w8(addr, val)
+            self.machine.mem.w8(addr, val)
         }
         Ok(())
     }
@@ -165,8 +162,8 @@ impl MultiThreadResume for Emu {
         // We're in all-stop mode (since `gdbstub` doesn't support non-stop
         // yet), so the fact that we're processing commands from the GDB client
         // means that all threads have already stopped, which is represented by
-        // the thread being absent from the `exec_mode` map.
-        self.exec_mode.clear();
+        // the thread being absent from `exec_mode`.
+        self.exec_mode = [None; 2];
         Ok(())
     }
 
@@ -188,13 +185,12 @@ impl MultiThreadResume for Emu {
 
         match tid {
             None => {
-                for id in [CpuId::Cpu, CpuId::Cop] {
-                    self.exec_mode.entry(id).or_insert(ExecMode::Continue);
+                for mode in &mut self.exec_mode {
+                    mode.get_or_insert(Action::Continue);
                 }
             }
             Some(tid) => {
-                self.exec_mode
-                    .insert(tid_to_cpuid(tid)?, ExecMode::Continue);
+                self.exec_mode[tid_to_cpuid(tid)? as usize] = Some(Action::Continue);
             }
         }
 
@@ -212,7 +208,7 @@ impl target::ext::base::multithread::MultiThreadSingleStep for Emu {
             return Err("no support for stepping with signal");
         }
 
-        self.exec_mode.insert(tid_to_cpuid(tid)?, ExecMode::Step);
+        self.exec_mode[tid_to_cpuid(tid)? as usize] = Some(Action::Step);
 
         Ok(())
     }
@@ -240,7 +236,7 @@ impl target::ext::breakpoints::SwBreakpoint for Emu {
         addr: u32,
         _kind: gdbstub_arch::arm::ArmBreakpointKind,
     ) -> TargetResult<bool, Self> {
-        self.breakpoints.push(addr);
+        self.machine.add_sw_breakpoint(addr);
         Ok(true)
     }
 
@@ -249,12 +245,7 @@ impl target::ext::breakpoints::SwBreakpoint for Emu {
         addr: u32,
         _kind: gdbstub_arch::arm::ArmBreakpointKind,
     ) -> TargetResult<bool, Self> {
-        match self.breakpoints.iter().position(|x| *x == addr) {
-            None => return Ok(false),
-            Some(pos) => self.breakpoints.remove(pos),
-        };
-
-        Ok(true)
+        Ok(self.machine.remove_sw_breakpoint(addr))
     }
 }
 
@@ -262,44 +253,31 @@ impl target::ext::breakpoints::HwWatchpoint for Emu {
     fn add_hw_watchpoint(
         &mut self,
         addr: u32,
-        _len: u32, // TODO: properly handle `len` parameter
+        len: u32,
         kind: WatchKind,
     ) -> TargetResult<bool, Self> {
-        self.watchpoints.push(addr);
-
-        let entry = self.watchpoint_kind.entry(addr).or_insert((false, false));
-        match kind {
-            WatchKind::Write => entry.1 = true,
-            WatchKind::Read => entry.0 = true,
-            WatchKind::ReadWrite => entry.0 = true, // arbitrary
-        };
-
+        self.machine.add_watchpoint(watchpoint(addr, len, kind));
         Ok(true)
     }
 
     fn remove_hw_watchpoint(
         &mut self,
         addr: u32,
-        _len: u32, // TODO: properly handle `len` parameter
+        len: u32,
         kind: WatchKind,
     ) -> TargetResult<bool, Self> {
-        let entry = self.watchpoint_kind.entry(addr).or_insert((false, false));
-        match kind {
-            WatchKind::Write => entry.1 = false,
-            WatchKind::Read => entry.0 = false,
-            WatchKind::ReadWrite => entry.0 = false, // arbitrary
-        };
-
-        if !self.watchpoint_kind.contains_key(&addr) {
-            let pos = match self.watchpoints.iter().position(|x| *x == addr) {
-                None => return Ok(false),
-                Some(pos) => pos,
-            };
-            self.watchpoints.remove(pos);
-        }
-
-        Ok(true)
+        let watchpoint = watchpoint(addr, len, kind);
+        Ok(self.machine.remove_watchpoint(watchpoint))
     }
+}
+
+fn watchpoint(addr: u32, len: u32, kind: WatchKind) -> Watchpoint {
+    let kind = match kind {
+        WatchKind::Read => armv4t_machine::WatchKind::Read,
+        WatchKind::Write => armv4t_machine::WatchKind::Write,
+        WatchKind::ReadWrite => armv4t_machine::WatchKind::ReadWrite,
+    };
+    Watchpoint { addr, len, kind }
 }
 
 impl target::ext::thread_extra_info::ThreadExtraInfo for Emu {

@@ -25,8 +25,8 @@ pastey.workspace = true
 gdbstub_arch.workspace = true
 
 armv4t_emu.workspace = true
+armv4t_machine.workspace = true
 pretty_env_logger.workspace = true
-goblin.workspace = true
 
 [lints]
 workspace = true
@@ -67,6 +67,8 @@ rust-version = "1.88"
 gdbstub = { path = ".", version = "0.8.0-dev", default-features = false }
 gdbstub_arch = { path = "gdbstub_arch" }
 
+armv4t_machine = { path = "examples/armv4t_machine" }
+
 anyhow = "1.0"
 armv4t_emu = "0.1"
 bitflags = "2.3.1"
@@ -74,7 +76,6 @@ cfg-if = "1.0"
 clap = "4.6"
 env_logger = { version = "0.11", default-features = false }
 fs-err = "3.0"
-goblin = "0.4"
 log = "0.4"
 managed = { version = "0.8", default-features = false }
 num-traits = { version = "0.2", default-features = false }

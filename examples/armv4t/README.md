@@ -2,7 +2,7 @@
 
 An incredibly simple emulator to run elf binaries compiled with `arm-none-eabi-cc -march=armv4t`.
 
-This emulator isn't based off any particular system -- it's moreso just a test-bed for showing off various bits of `gdbstub` functionality.
+This emulator isn't based off any particular system -- it's moreso just a test-bed for showing off various bits of `gdbstub` functionality. The emulation itself is done by [`armv4t_machine`](../armv4t_machine/), leaving this example to show how to hook it up to `gdbstub`.
 
 ## Usage
 

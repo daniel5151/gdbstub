@@ -28,6 +28,7 @@ impl target::ext::extended_mode::ExtendedMode for Emu {
 
     fn restart(&mut self) -> Result<(), Self::Error> {
         eprintln!("GDB sent a restart request");
+        self.machine.reset();
         Ok(())
     }
 
@@ -59,7 +60,7 @@ impl target::ext::extended_mode::ExtendedMode for Emu {
             filename, args
         );
 
-        self.reset();
+        self.machine.reset();
 
         // when running in single-threaded mode, this PID can be anything
         Ok(Pid::new(1337).unwrap())

@@ -1,0 +1,14 @@
+[package]
+name = "armv4t_machine"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "The emulated system used by the gdbstub examples and end-to-end tests"
+publish = false
+
+[dependencies]
+armv4t_emu.workspace = true
+object = { workspace = true, features = ["read_core", "elf", "std"] }
+
+[lints]
+workspace = true
