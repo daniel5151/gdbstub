@@ -10,6 +10,13 @@ fn extended() -> Config {
     }
 }
 
+/// `qCRC` starts with the name of an extended mode packet (`qC`).
+#[test]
+fn compare_sections() {
+    let mut s = Session::gdb(extended());
+    cmd!(s, "compare-sections .text").prints(": matched.");
+}
+
 fn exec_file() -> Session {
     let mut s = Session::gdb(extended());
     cmd!(s, "set remote exec-file /bin/app");

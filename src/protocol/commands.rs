@@ -283,6 +283,10 @@ commands! {
 
     extended_mode use 'a {
         "!" => exclamation_mark::ExclamationMark,
+        // NOTE: this is neither implemented, nor part of extended mode. It has to be
+        // listed right here, ahead of `qC`, as packets are matched by prefix, and it
+        // would otherwise be mistaken for a malformed `qC`. See `_qCRC.rs`.
+        "qCRC" => _qCRC::qCRC,
         "qC" => _qC::qC,
         "QDisableRandomization" => _QDisableRandomization::QDisableRandomization,
         "QEnvironmentHexEncoded" => _QEnvironmentHexEncoded::QEnvironmentHexEncoded<'a>,
@@ -291,6 +295,10 @@ commands! {
         "QSetWorkingDir" => _QSetWorkingDir::QSetWorkingDir<'a>,
         "QStartupWithShell" => _QStartupWithShell::QStartupWithShell,
         "R" => _r_upcase::R,
+        // NOTE: LLDB has a couple of packets that start with this as well, namely
+        // `vAttachName`, `vAttachWait`, and `vAttachOrWait`. It doesn't seem to send
+        // them to `gdbstub` at the moment, but if it ever does, they'll have to be
+        // listed ahead of this one.
         "vAttach" => _vAttach::vAttach,
         "vRun" => _vRun::vRun<'a>,
     }

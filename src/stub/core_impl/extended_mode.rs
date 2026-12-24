@@ -35,6 +35,12 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 ops.attach(cmd.pid).handle_error()?;
                 self.report_reasonable_stop_reason(res, target)?
             }
+            // Not implemented, so send an empty response, just like for any
+            // other unknown packet. GDB then reads the memory, and compares it
+            // by itself.
+            //
+            // See `_qCRC.rs` for why this can't be left to `Command::Unknown`.
+            ExtendedMode::qCRC(_cmd) => HandlerStatus::Handled,
             ExtendedMode::qC(_cmd) if ops.support_current_active_pid().is_some() => {
                 let ops = ops.support_current_active_pid().unwrap();
 
