@@ -219,12 +219,14 @@ impl target::ext::base::multithread::MultiThreadSingleStep for Emu {
 }
 
 impl target::ext::breakpoints::Breakpoints for Emu {
+    #[inline(always)]
     fn support_sw_breakpoint(
         &mut self,
     ) -> Option<target::ext::breakpoints::SwBreakpointOps<'_, Self>> {
         Some(self)
     }
 
+    #[inline(always)]
     fn support_hw_watchpoint(
         &mut self,
     ) -> Option<target::ext::breakpoints::HwWatchpointOps<'_, Self>> {

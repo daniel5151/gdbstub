@@ -144,6 +144,7 @@ impl Xtask for Ci {
                     cmd!(sh, "cargo +{STABLE} test --workspace --features=std"),
                     cmd!(sh, "cargo +{STABLE} xtask codegen check-panics"),
                     cmd!(sh, "cargo +{STABLE} xtask codegen check-dead-code"),
+                    cmd!(sh, "cargo +{STABLE} xtask codegen check-vtables"),
                     cmd!(sh, "cargo +{STABLE} doc --workspace --features=std")
                         .env("RUSTDOCFLAGS", "-Dwarnings"),
                 ],

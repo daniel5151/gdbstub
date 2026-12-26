@@ -469,6 +469,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         // every extension, that vtable includes all of the
                         // `support_XXX` methods, which then keep the vtables of
                         // every _other_ extension from being optimized out.
+                        // `cargo xtask codegen check-vtables` checks for this.
                         let more = extend_tracepoint.actions(|action| {
                             let Some(ops) = target.support_tracepoints() else {
                                 return;
