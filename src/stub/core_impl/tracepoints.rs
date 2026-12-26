@@ -463,7 +463,16 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                                 .ok_or(Error::UnexpectedIntegerSize)?;
                         let tp = extend_tracepoint.number;
                         let mut err: Option<Error<T::Error, C::Error>> = None;
+                        // NOTE: don't capture `ops` in here. This closure
+                        // doesn't get inlined, so the `dyn Tracepoints` would
+                        // need an actual vtable. As `Target` is a supertrait of
+                        // every extension, that vtable includes all of the
+                        // `support_XXX` methods, which then keep the vtables of
+                        // every _other_ extension from being optimized out.
                         let more = extend_tracepoint.actions(|action| {
+                            let Some(ops) = target.support_tracepoints() else {
+                                return;
+                            };
                             if let Err(e) =
                                 ops.tracepoint_create_continue(tp, action).handle_error()
                             {
@@ -479,7 +488,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                                 // complete it yet.
                             }
                             Ok(None) | Ok(Some(false)) => {
-                                ops.tracepoint_create_complete(tp).handle_error()?;
+                                if let Some(ops) = target.support_tracepoints() {
+                                    ops.tracepoint_create_complete(tp).handle_error()?;
+                                }
                             }
                             Err(e) => {
                                 return Err(e);
