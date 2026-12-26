@@ -182,6 +182,11 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 }
 
                 let mut res = ResponseWriter::new(conn, target.use_rle());
+                // NOTE: keep this right next to `handle_command`. With nothing
+                // in between, LLVM is able to jump straight from matching a
+                // packet to handling it, without ever constructing a `Command`.
+                //
+                // See docs/command_dispatch_exploration.md
                 let command = Command::from_packet(target, buf).ok_or(
                     InternalError::PacketParse(PacketParseError::MalformedCommand),
                 )?;
