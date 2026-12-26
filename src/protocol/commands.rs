@@ -189,7 +189,9 @@ macro_rules! commands {
                     }
                 }
 
-                // TODO?: use tries for more efficient longest prefix matching
+                // See docs/trie_exploration.md for some discussion about why a
+                // linear string of strip_prefix if statements is actually a
+                // totally reasonable way to implement packet dispatch.
 
                 $(
                 #[allow(clippy::string_lit_as_bytes)]
