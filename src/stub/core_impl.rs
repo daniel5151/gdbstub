@@ -2,6 +2,7 @@ use crate::common::IsValidTid;
 use crate::common::Signal;
 use crate::conn::Connection;
 use crate::protocol::Packet;
+use crate::protocol::PacketParseError;
 use crate::protocol::ResponseWriter;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::commands::Command;
@@ -164,7 +165,11 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 debug!("<-- interrupt packet");
                 Ok(State::CtrlCInterrupt)
             }
-            Packet::Command(command) => {
+            Packet::Command(buf) => {
+                let command = Command::from_packet(target, buf).ok_or(
+                    InternalError::PacketParse(PacketParseError::MalformedCommand),
+                )?;
+
                 // Acknowledge the command
                 if !self.features.no_ack_mode() {
                     conn.write(b'+').map_err(InternalError::conn_write)?;

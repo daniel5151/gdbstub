@@ -224,7 +224,7 @@ where
             None => return Ok(self.into()),
         };
 
-        let packet = Packet::from_buf(target, packet_buffer).map_err(InternalError::PacketParse)?;
+        let packet = Packet::from_buf(packet_buffer).map_err(InternalError::PacketParse)?;
         let state = self
             .i
             .inner
@@ -898,7 +898,7 @@ where
             None => return Ok(self.into()),
         };
 
-        let packet = Packet::from_buf(target, packet_buffer).map_err(InternalError::PacketParse)?;
+        let packet = Packet::from_buf(packet_buffer).map_err(InternalError::PacketParse)?;
         let state = self
             .i
             .inner

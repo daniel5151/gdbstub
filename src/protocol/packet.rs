@@ -1,6 +1,4 @@
-use crate::protocol::commands::Command;
 use crate::protocol::common::hex::decode_hex;
-use crate::target::Target;
 
 /// Packet parse error.
 #[derive(Debug)]
@@ -23,7 +21,7 @@ pub enum Packet<'a> {
     Ack,
     Nack,
     Interrupt,
-    Command(Command<'a>),
+    Command(PacketBuf<'a>),
 }
 
 /// Wrapper around a byte buffer containing a GDB packet, while also tracking
@@ -149,20 +147,14 @@ impl<'a> PacketBuf<'a> {
 }
 
 impl<'a> Packet<'a> {
-    pub fn from_buf(
-        target: &mut impl Target,
-        buf: &'a mut [u8],
-    ) -> Result<Packet<'a>, PacketParseError> {
+    pub fn from_buf(buf: &'a mut [u8]) -> Result<Packet<'a>, PacketParseError> {
         // cannot have empty packet
         if buf.is_empty() {
             return Err(PacketParseError::EmptyBuf);
         }
 
         match buf[0] {
-            b'$' => Ok(Packet::Command(
-                Command::from_packet(target, PacketBuf::new(buf)?)
-                    .ok_or(PacketParseError::MalformedCommand)?,
-            )),
+            b'$' => Ok(Packet::Command(PacketBuf::new(buf)?)),
             b'+' => Ok(Packet::Ack),
             b'-' => Ok(Packet::Nack),
             0x03 => Ok(Packet::Interrupt),
