@@ -166,10 +166,6 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 Ok(State::CtrlCInterrupt)
             }
             Packet::Command(buf) => {
-                let command = Command::from_packet(target, buf).ok_or(
-                    InternalError::PacketParse(PacketParseError::MalformedCommand),
-                )?;
-
                 // Acknowledge the command
                 if !self.features.no_ack_mode() {
                     conn.write(b'+').map_err(InternalError::conn_write)?;
@@ -186,6 +182,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 }
 
                 let mut res = ResponseWriter::new(conn, target.use_rle());
+                let command = Command::from_packet(target, buf).ok_or(
+                    InternalError::PacketParse(PacketParseError::MalformedCommand),
+                )?;
                 let disconnect_reason = match self.handle_command(&mut res, target, command) {
                     Ok(HandlerStatus::Handled) => None,
                     Ok(HandlerStatus::NeedsOk) => {
