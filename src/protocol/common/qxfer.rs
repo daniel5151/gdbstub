@@ -1,5 +1,6 @@
 use crate::protocol::commands::ParseCommand;
 use crate::protocol::common::hex::decode_hex;
+use crate::protocol::common::split::SplitExt;
 use crate::protocol::packet::PacketBuf;
 
 /// Parse the `annex` field of a qXfer packet. Used in conjunction with
@@ -36,10 +37,10 @@ impl<'a, T: ParseAnnex<'a>> ParseCommand<'a> for QXferReadBase<'a, T> {
             return None;
         }
 
-        let mut body = body.split(|b| *b == b':').skip(1);
+        let mut body = body.split_on(b':').skip(1);
         let annex = T::from_buf(body.next()?)?;
 
-        let mut body = body.next()?.split(|b| *b == b',');
+        let mut body = body.next()?.split_on(b',');
         let offset = decode_hex(body.next()?).ok()?;
         let length = decode_hex(body.next()?).ok()?;
 

@@ -13,7 +13,7 @@ impl<'a> ParseCommand<'a> for qTP<'a> {
         let body = buf.into_body();
         match body {
             [b':', body @ ..] => {
-                let mut s = body.split_mut(|b| *b == b':');
+                let mut s = body.split_on_mut(b':');
                 let tracepoint = Tracepoint(decode_hex(s.next()?).ok()?);
                 let addr = decode_hex_buf(s.next()?).ok()?;
                 Some(qTP { tracepoint, addr })

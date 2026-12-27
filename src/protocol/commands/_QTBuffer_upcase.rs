@@ -10,7 +10,7 @@ impl ParseCommand<'_> for QTBuffer {
     fn from_packet(buf: PacketBuf<'_>) -> Option<Self> {
         match buf.into_body() {
             [b':', body @ ..] => {
-                let mut s = body.splitn_mut(2, |b| *b == b':');
+                let mut s = body.splitn_on_mut(2, b':');
                 let opt = s.next()?;
                 // Clippy incorrect thinks this as_ref isn't needed, but it is.
                 #[allow(clippy::useless_asref)]

@@ -14,7 +14,7 @@ impl<'a> ParseCommand<'a> for QEnvironmentHexEncoded<'a> {
         let (key, value) = match body {
             [b':', keyval @ ..] => {
                 let keyval = decode_hex_buf(keyval).ok()?;
-                let mut keyval = keyval.splitn(2, |b| *b == b'=');
+                let mut keyval = keyval.splitn_on(2, b'=');
                 let key = keyval.next()?;
                 let value = match keyval.next()? {
                     [] => None,

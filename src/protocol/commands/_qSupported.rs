@@ -26,7 +26,7 @@ pub struct Features<'a>(&'a [u8]);
 
 impl<'a> Features<'a> {
     pub fn into_iter(self) -> impl Iterator<Item = Result<Option<(Feature, bool)>, ()>> + 'a {
-        self.0.split(|b| *b == b';').map(|s| match s.last() {
+        self.0.split_on(b';').map(|s| match s.last() {
             None => Err(()),
             Some(&c) => match c {
                 b'+' | b'-' => {

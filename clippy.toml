@@ -1,0 +1,20 @@
+# NOTE: this file also applies to every other crate in the repo, but
+# `clippy::disallowed_methods` is only enabled in `gdbstub` itself (see
+# `src/lib.rs`), as nothing else cares about code size + panics to this extent.
+#
+# NOTE: clippy silently ignores paths to methods of primitive types that don't
+# exist, so watch out for typos.
+disallowed-methods = [
+    # generic over a closure, so each call site monomorphizes its own copy of the
+    # iterator. see `src/protocol/common/split.rs`
+    { path = "slice::split", reason = "bloats code size. use `SplitExt::split_on`" },
+    { path = "slice::split_mut", reason = "bloats code size. use `SplitExt::split_on_mut`" },
+    { path = "slice::splitn", reason = "bloats code size. use `SplitExt::splitn_on`" },
+    { path = "slice::splitn_mut", reason = "bloats code size. use `SplitExt::splitn_on_mut`" },
+    { path = "slice::rsplit", reason = "bloats code size. use (or extend) `SplitExt`" },
+    { path = "slice::rsplit_mut", reason = "bloats code size. use (or extend) `SplitExt`" },
+    { path = "slice::rsplitn", reason = "bloats code size. use (or extend) `SplitExt`" },
+    { path = "slice::rsplitn_mut", reason = "bloats code size. use (or extend) `SplitExt`" },
+    { path = "slice::split_inclusive", reason = "bloats code size. use (or extend) `SplitExt`" },
+    { path = "slice::split_inclusive_mut", reason = "bloats code size. use (or extend) `SplitExt`" },
+]

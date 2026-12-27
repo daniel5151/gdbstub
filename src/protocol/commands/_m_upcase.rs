@@ -11,7 +11,7 @@ impl<'a> ParseCommand<'a> for M<'a> {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let body = buf.into_body();
 
-        let mut body = body.split_mut(|&b| b == b',' || b == b':');
+        let mut body = body.split_on_mut(*b",:");
         let addr = decode_hex_buf(body.next()?).ok()?;
         // The length part of the packet doesn't appear to actually be useful,
         // given that it can be trivially derived from the amount of data read

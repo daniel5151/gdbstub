@@ -2,6 +2,7 @@ use super::prelude::*;
 use crate::arch::Arch;
 use crate::internal::BeBytes;
 use crate::protocol::ResponseWriterError;
+use crate::protocol::SplitExt;
 use crate::protocol::commands::_QTDP::CreateTDP;
 use crate::protocol::commands::_QTDP::ExtendTDP;
 use crate::protocol::commands::_QTDP::QTDP;
@@ -156,7 +157,7 @@ impl<'a, U: BeBytes> ExtendTracepoint<'a, U> {
                     return Err(Error::TracepointFeatureUnimplemented(b'M'));
                 }
                 Some([b'X', eval_args @ ..]) => {
-                    let mut len_end = eval_args.splitn_mut(2, |b| *b == b',');
+                    let mut len_end = eval_args.splitn_on_mut(2, b',');
                     let (len_bytes, rem) = (
                         len_end.next().ok_or(Error::PacketParse(MalformedCommand))?,
                         len_end.next().ok_or(Error::PacketParse(MalformedCommand))?,

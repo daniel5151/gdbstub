@@ -313,6 +313,8 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(feature = "paranoid_unsafe", forbid(unsafe_code))]
 #![warn(missing_docs)]
+// see `clippy.toml`
+#![warn(clippy::disallowed_methods)]
 
 #[cfg(feature = "alloc")]
 extern crate alloc;

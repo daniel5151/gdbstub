@@ -21,7 +21,7 @@ impl<'a> ParseCommand<'a> for vFilePread<'a> {
 
         match body {
             [b':', body @ ..] => {
-                let mut body = body.splitn_mut(3, |b| *b == b',');
+                let mut body = body.splitn_on_mut(3, b',');
                 let fd = decode_hex(body.next()?).ok()?;
                 let count = decode_hex(body.next()?).ok()?;
                 let offset = decode_hex(body.next()?).ok()?;

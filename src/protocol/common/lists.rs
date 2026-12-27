@@ -1,5 +1,6 @@
 use crate::protocol::common::hex::decode_hex_buf;
 use crate::protocol::common::hex::is_hex;
+use crate::protocol::common::split::SplitExt;
 
 /// A wrapper type around a list of hex encoded arguments separated by `;`.
 #[derive(Debug)]
@@ -17,7 +18,7 @@ impl<'a> ArgListHex<'a> {
 
     pub fn into_iter(self) -> impl Iterator<Item = &'a [u8]> + 'a {
         self.0
-            .split_mut(|b| *b == b';')
+            .split_on_mut(b';')
             // the `from_packet` method guarantees that the args are valid hex ascii, so this should
             // method should never fail.
             .map(|raw| decode_hex_buf(raw).unwrap_or(&mut []))

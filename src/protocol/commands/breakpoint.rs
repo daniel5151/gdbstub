@@ -1,3 +1,4 @@
+use crate::protocol::common::split::SplitExt;
 use crate::protocol::common::hex::decode_hex;
 use crate::protocol::common::hex::decode_hex_buf;
 
@@ -24,7 +25,7 @@ pub struct BasicBreakpoint<'a> {
 
 impl<'a> BasicBreakpoint<'a> {
     pub fn from_slice(body: &'a mut [u8]) -> Option<BasicBreakpoint<'a>> {
-        let mut body = body.splitn_mut(4, |b| matches!(*b, b',' | b';'));
+        let mut body = body.splitn_on_mut(4, *b",;");
         let type_ = decode_hex(body.next()?).ok()?;
         let addr = decode_hex_buf(body.next()?).ok()?;
         let kind = decode_hex_buf(body.next()?).ok()?;
@@ -43,7 +44,7 @@ pub struct BytecodeBreakpoint<'a> {
 
 impl<'a> BytecodeBreakpoint<'a> {
     pub fn from_slice(body: &'a mut [u8]) -> Option<BytecodeBreakpoint<'a>> {
-        let mut body = body.splitn_mut(2, |b| *b == b';');
+        let mut body = body.splitn_on_mut(2, b';');
 
         let base = BasicBreakpoint::from_slice(body.next()?)?;
 
@@ -51,7 +52,7 @@ impl<'a> BytecodeBreakpoint<'a> {
         let mut cmds_persist = None;
 
         if let Some(rest) = body.next() {
-            let mut s = rest.split_mut(|b| *b == b':');
+            let mut s = rest.split_on_mut(b':');
             let (raw_conds, raw_cmds) = match (s.next(), s.next()) {
                 (Some(a), Some(b)) => (Some(strip_suffix_mut(a, b";cmds")?), Some(b)),
                 (Some(a), None) => {
@@ -69,7 +70,7 @@ impl<'a> BytecodeBreakpoint<'a> {
             }
 
             if let Some(raw_cmds) = raw_cmds {
-                let mut raw_cmds = raw_cmds.split_mut(|b| *b == b',');
+                let mut raw_cmds = raw_cmds.split_on_mut(b',');
                 let raw_persist = decode_hex::<u8>(raw_cmds.next()?).ok()? != 0;
                 let raw_cmds = raw_cmds.next()?;
 
@@ -106,8 +107,8 @@ pub struct BytecodeList<'a>(&'a mut [u8]);
 impl<'a> BytecodeList<'a> {
     #[allow(dead_code)]
     pub fn into_iter(self) -> impl Iterator<Item = Option<&'a [u8]>> + 'a {
-        self.0.split_mut(|b| *b == b'X').skip(1).map(|s| {
-            let mut s = s.split_mut(|b| *b == b',');
+        self.0.split_on_mut(b'X').skip(1).map(|s| {
+            let mut s = s.split_on_mut(b',');
             let _len = s.next()?;
             let code = decode_hex_buf(s.next()?).ok()?;
             Some(code as &[u8])

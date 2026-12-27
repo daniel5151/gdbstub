@@ -17,7 +17,7 @@ impl<'a> ParseCommand<'a> for QTDPsrc<'a> {
         let body = buf.into_body();
         match body {
             [b':', info @ ..] => {
-                let mut params = info.splitn_mut(7, |b| *b == b':');
+                let mut params = info.splitn_on_mut(7, b':');
                 let number = Tracepoint(decode_hex(params.next()?).ok()?);
                 let addr = decode_hex_buf(params.next()?).ok()?;
                 // Clippy incorrect thinks this as_ref isn't needed, but it is.

@@ -13,7 +13,7 @@ impl<'a> ParseCommand<'a> for qTBuffer {
         let body = &buf[body_range];
         match body {
             [b':', body @ ..] => {
-                let mut req_opts = body.split(|b| *b == b',');
+                let mut req_opts = body.split_on(b',');
                 let (offset, length) = (req_opts.next()?, req_opts.next()?);
                 let offset = decode_hex(offset).ok()?;
                 let length = decode_hex(length).ok()?;

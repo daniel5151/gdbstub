@@ -16,7 +16,7 @@ impl<'a> ParseCommand<'a> for qWasmLocal<'a> {
         if body.is_empty() || body[0] != b':' {
             return None;
         }
-        let mut parts = body[1..].split(|b| *b == b';');
+        let mut parts = body[1..].split_on(b';');
         let frame = parts.next()?;
         let frame = str::from_utf8(frame).ok()?.parse::<usize>().ok()?;
         let local = parts.next()?;

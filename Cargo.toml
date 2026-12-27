@@ -149,3 +149,6 @@ manual_range_patterns = "allow"
 #   type StopReason = MultiThreadStopReason<<Self::Arch as Arch>::Usize>>;
 #   Result<Option<StopReason>, Self::Error>
 type_complexity = "allow"
+# `clippy.toml` applies to the entire repo, but the methods it lists are only
+# off-limits in `gdbstub` itself, which opts back in from `src/lib.rs`
+disallowed_methods = "allow"

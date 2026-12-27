@@ -11,7 +11,7 @@ impl<'a> ParseCommand<'a> for QTFrame<'a> {
         let body = buf.into_body();
         match body {
             [b':', body @ ..] => {
-                let mut s = body.split_mut(|b| *b == b':');
+                let mut s = body.split_on_mut(b':');
                 let selector = s.next()?;
                 // Clippy incorrect thinks this as_ref isn't needed, but it is.
                 #[allow(clippy::useless_asref)]

@@ -32,7 +32,7 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
         let body = buf.into_body();
         match body {
             [b':', b'-', actions @ ..] => {
-                let mut params = actions.splitn_mut(4, |b| *b == b':');
+                let mut params = actions.splitn_on_mut(4, b':');
                 let number = Tracepoint(decode_hex(params.next()?).ok()?);
                 let addr = decode_hex_buf(params.next()?).ok()?;
                 let actions = params.next()?;
@@ -49,7 +49,7 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
                     [rest @ .., b'-'] => (rest, true),
                     x => (x, false),
                 };
-                let mut params = tracepoint.splitn_mut(6, |b| *b == b':');
+                let mut params = tracepoint.splitn_on_mut(6, b':');
                 let n = Tracepoint(decode_hex(params.next()?).ok()?);
                 let addr = decode_hex_buf(params.next()?).ok()?;
                 let ena = params.next()?;

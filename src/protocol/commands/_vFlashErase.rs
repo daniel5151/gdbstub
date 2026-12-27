@@ -11,7 +11,7 @@ impl<'a> ParseCommand<'a> for vFlashErase<'a> {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let body = buf.into_body();
 
-        let mut body = body.splitn_mut(3, |&b| b == b',' || b == b':');
+        let mut body = body.splitn_on_mut(3, *b",:");
         let _first_colon = body.next()?;
         let addr = decode_hex_buf(body.next()?).ok()?;
         let length = decode_hex_buf(body.next()?)

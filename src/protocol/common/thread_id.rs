@@ -1,4 +1,5 @@
 use crate::protocol::common::hex::decode_hex;
+use crate::protocol::common::split::SplitExt;
 use core::convert::TryFrom;
 use core::convert::TryInto;
 use core::num::NonZeroUsize;
@@ -30,7 +31,7 @@ impl TryFrom<&[u8]> for ThreadId {
         match s {
             [b'p', s @ ..] => {
                 // p<pid>.<tid>
-                let mut s = s.split(|b| *b == b'.');
+                let mut s = s.split_on(b'.');
                 let pid: IdKind = s.next().ok_or(())?.try_into()?;
                 let tid: IdKind = match s.next() {
                     Some(s) => s.try_into()?,

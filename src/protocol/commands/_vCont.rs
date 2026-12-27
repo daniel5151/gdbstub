@@ -73,12 +73,16 @@ impl<'a> Actions<'a> {
 pub struct ActionsBuf<'a>(&'a [u8]);
 
 impl<'a> ActionsBuf<'a> {
+    #[allow(clippy::disallowed_methods)] // `split_on` can't iterate in reverse
     fn iter(&self) -> impl DoubleEndedIterator<Item = Option<VContAction<'a>>> + '_ {
         // `ActionsBuf` doesn't include the leading semicolon in the first
         // action, so we don't need to worry about the first element of the
         // split being empty.
+        //
+        // (uses `core`'s `split` instead of `split_on`, since actions require
+        // reverse iteration via `DoubleEndedIterator`)
         self.0.split(|b| *b == b';').map(|act| {
-            let mut s = act.split(|b| *b == b':');
+            let mut s = act.split_on(b':');
             let kind = s.next()?;
             let thread = match s.next() {
                 Some(s) => {
@@ -167,7 +171,7 @@ impl VContKind<'_> {
             [b'C', sig @ ..] => ContinueWithSig(Signal(decode_hex(sig).ok()?)),
             [b'S', sig @ ..] => StepWithSig(Signal(decode_hex(sig).ok()?)),
             [b'r', range @ ..] => {
-                let mut range = range.split(|b| *b == b',');
+                let mut range = range.split_on(b',');
                 RangeStep(HexString(range.next()?), HexString(range.next()?))
             }
             _ => return None,

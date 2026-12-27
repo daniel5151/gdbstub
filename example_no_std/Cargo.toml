@@ -61,6 +61,7 @@ too_many_arguments = "allow"
 bool_assert_comparison = "allow"
 manual_range_patterns = "allow"
 type_complexity = "allow"
+disallowed_methods = "allow"
 
 [profile.dev]
 panic = "abort"
