@@ -110,33 +110,22 @@ impl Xtask for Ci {
         }
 
         for job in jobs {
+            #[rustfmt::skip]
             let steps = match job {
                 Job::Rustfmt => vec![
                     cmd!(sh, "cargo +{NIGHTLY} fmt --all -- --check"),
-                    cmd!(
-                        sh,
-                        "cargo +{NIGHTLY} fmt --manifest-path example_no_std/Cargo.toml -- --check"
-                    ),
+                    cmd!(sh, "cargo +{NIGHTLY} fmt --manifest-path example_no_std/Cargo.toml -- --check"),
                 ],
-                // only the libraries, as the MSRV exists for the sake of their
-                // users
                 Job::Msrv => vec![
+                    // msrv checks only apply to `gdbstub` and `gdbstub_arch`
+                    // (repo tooling can do whatever)
                     cmd!(sh, "cargo +{MSRV} check -p gdbstub --no-default-features"),
                     cmd!(sh, "cargo +{MSRV} check -p gdbstub -p gdbstub_arch"),
-                    cmd!(
-                        sh,
-                        "cargo +{MSRV} check -p gdbstub --features=core_error,paranoid_unsafe"
-                    ),
+                    cmd!(sh, "cargo +{MSRV} check -p gdbstub --features=core_error,paranoid_unsafe"),
                 ],
                 Job::Test => vec![
-                    cmd!(
-                        sh,
-                        "cargo +{STABLE} clippy --workspace --tests --examples --features=std -- -D warnings"
-                    ),
-                    cmd!(
-                        sh,
-                        "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml"
-                    ),
+                    cmd!(sh, "cargo +{STABLE} clippy --workspace --tests --examples --features=std -- -D warnings"),
+                    cmd!(sh, "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml"),
                     cmd!(sh, "cargo +{STABLE} test --workspace --features=std"),
                     // fails if there's a panic in example_no_std
                     cmd!(sh, "cargo +{STABLE} xtask no-std dump-asm"),
