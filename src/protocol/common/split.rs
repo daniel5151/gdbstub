@@ -4,6 +4,10 @@
 //! closure has a distinct anonymous type, each call site monomorphizes its own
 //! copy of the iterator — which adds up quickly across ~40 packet parsers.
 
+use crate::protocol::common::hex::decode_hex;
+use crate::protocol::common::hex::decode_hex_buf;
+use num_traits::FromPrimitive;
+
 /// Up to two delimiter bytes to split on.
 #[derive(Clone, Copy)]
 pub struct Delims([u8; 2]);
@@ -56,6 +60,23 @@ macro_rules! define_split {
                 Some(head)
             }
         }
+
+        impl $name<'_> {
+            /// Split and hex-decode the next field via [`decode_hex`],
+            /// returning `None` if missing or malformed.
+            #[inline(always)]
+            pub fn next_hex<I: FromPrimitive>(&mut self) -> Option<I> {
+                I::from_u64(self.next_hex_u64()?)
+            }
+
+            // Most packet fields are hex-encoded; fusing `next()` + hex
+            // decoding into one out-of-line call halves the call/branch
+            // overhead at each parser site.
+            #[inline(never)]
+            fn next_hex_u64(&mut self) -> Option<u64> {
+                decode_hex(self.next()?).ok()
+            }
+        }
     };
 }
 
@@ -73,6 +94,16 @@ define_split!(
     split_at_mut_checked,
     split_first_mut
 );
+
+impl<'a> SplitMut<'a> {
+    /// Split and hex-decode the next field _in place_ via [`decode_hex_buf`],
+    /// returning `None` if missing or malformed.
+    // (see `next_hex_u64` above for why this is `#[inline(never)]`)
+    #[inline(never)]
+    pub fn next_hex_buf(&mut self) -> Option<&'a mut [u8]> {
+        decode_hex_buf(self.next()?).ok()
+    }
+}
 
 pub trait SplitExt {
     /// Like `slice::split`, splitting on one or two bytes instead of a closure.

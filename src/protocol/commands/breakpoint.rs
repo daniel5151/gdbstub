@@ -1,6 +1,4 @@
 use crate::protocol::common::split::SplitExt;
-use crate::protocol::common::hex::decode_hex;
-use crate::protocol::common::hex::decode_hex_buf;
 
 // Breakpoint packets are split up like this:
 //
@@ -26,9 +24,9 @@ pub struct BasicBreakpoint<'a> {
 impl<'a> BasicBreakpoint<'a> {
     pub fn from_slice(body: &'a mut [u8]) -> Option<BasicBreakpoint<'a>> {
         let mut body = body.splitn_on_mut(4, *b",;");
-        let type_ = decode_hex(body.next()?).ok()?;
-        let addr = decode_hex_buf(body.next()?).ok()?;
-        let kind = decode_hex_buf(body.next()?).ok()?;
+        let type_ = body.next_hex()?;
+        let addr = body.next_hex_buf()?;
+        let kind = body.next_hex_buf()?;
 
         Some(BasicBreakpoint { type_, addr, kind })
     }
@@ -71,7 +69,7 @@ impl<'a> BytecodeBreakpoint<'a> {
 
             if let Some(raw_cmds) = raw_cmds {
                 let mut raw_cmds = raw_cmds.split_on_mut(b',');
-                let raw_persist = decode_hex::<u8>(raw_cmds.next()?).ok()? != 0;
+                let raw_persist = raw_cmds.next_hex::<u8>()? != 0;
                 let raw_cmds = raw_cmds.next()?;
 
                 cmds_persist = Some((BytecodeList(raw_cmds), raw_persist));
@@ -110,7 +108,7 @@ impl<'a> BytecodeList<'a> {
         self.0.split_on_mut(b'X').skip(1).map(|s| {
             let mut s = s.split_on_mut(b',');
             let _len = s.next()?;
-            let code = decode_hex_buf(s.next()?).ok()?;
+            let code = s.next_hex_buf()?;
             Some(code as &[u8])
         })
     }

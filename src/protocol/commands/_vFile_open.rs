@@ -13,9 +13,9 @@ impl<'a> ParseCommand<'a> for vFileOpen<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let mut body = buf.into_body().splitn_on_mut(3, b',');
-        let filename = decode_hex_buf(body.next()?).ok()?;
-        let flags = HostIoOpenFlags::from_bits(decode_hex(body.next()?).ok()?)?;
-        let mode = HostIoOpenMode::from_bits(decode_hex(body.next()?).ok()?)?;
+        let filename = body.next_hex_buf()?;
+        let flags = HostIoOpenFlags::from_bits(body.next_hex()?)?;
+        let mode = HostIoOpenMode::from_bits(body.next_hex()?)?;
         Some(vFileOpen {
             filename,
             flags,

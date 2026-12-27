@@ -16,9 +16,9 @@ impl<'a> ParseCommand<'a> for vFilePread<'a> {
         let body = buf.get_mut(body_range.start..body_range.end)?;
 
         let mut body = body.splitn_on_mut(3, b',');
-        let fd = decode_hex(body.next()?).ok()?;
-        let count = decode_hex(body.next()?).ok()?;
-        let offset = decode_hex(body.next()?).ok()?;
+        let fd = body.next_hex()?;
+        let count = body.next_hex()?;
+        let offset = body.next_hex()?;
 
         Some(vFilePread {
             fd,

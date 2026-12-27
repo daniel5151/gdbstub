@@ -1,5 +1,4 @@
 use crate::protocol::commands::ParseCommand;
-use crate::protocol::common::hex::decode_hex;
 use crate::protocol::common::split::SplitExt;
 use crate::protocol::packet::PacketBuf;
 
@@ -37,8 +36,8 @@ impl<'a, T: ParseAnnex<'a>> ParseCommand<'a> for QXferReadBase<'a, T> {
         let annex = T::from_buf(body.next()?)?;
 
         let mut body = body.next()?.split_on(b',');
-        let offset = decode_hex(body.next()?).ok()?;
-        let length = decode_hex(body.next()?).ok()?;
+        let offset = body.next_hex()?;
+        let length = body.next_hex()?;
 
         Some(QXferReadBase {
             annex,

@@ -34,9 +34,9 @@ impl<'a> ParseCommand<'a> for m<'a> {
 
         let mut body = body.split_on_mut(b',');
 
-        let addr = decode_hex_buf(body.next()?).ok()?;
+        let addr = body.next_hex_buf()?;
         let addr_len = addr.len();
-        let len = decode_hex(body.next()?).ok()?;
+        let len = body.next_hex()?;
 
         // ensures that `split_at_mut` doesn't panic
         if buf.len() < body_range.start + addr_len {

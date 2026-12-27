@@ -14,7 +14,7 @@ impl<'a> ParseCommand<'a> for vRun<'a> {
 
         let mut body = body.splitn_on_mut(2, b';');
 
-        let filename = match decode_hex_buf(body.next()?).ok()? {
+        let filename = match body.next_hex_buf()? {
             [] => None,
             s => Some(s as &[u8]),
         };

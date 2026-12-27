@@ -11,8 +11,8 @@ impl<'a> ParseCommand<'a> for qTP<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let mut s = buf.into_body().split_on_mut(b':');
-        let tracepoint = Tracepoint(decode_hex(s.next()?).ok()?);
-        let addr = decode_hex_buf(s.next()?).ok()?;
+        let tracepoint = Tracepoint(s.next_hex()?);
+        let addr = s.next_hex_buf()?;
         Some(qTP { tracepoint, addr })
     }
 }

@@ -12,8 +12,8 @@ impl<'a> ParseCommand<'a> for vFilePwrite<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let mut body = buf.into_body().splitn_on_mut(3, b',');
-        let fd = decode_hex(body.next()?).ok()?;
-        let offset = decode_hex_buf(body.next()?).ok()?;
+        let fd = body.next_hex()?;
+        let offset = body.next_hex_buf()?;
         let data = decode_bin_buf(body.next()?)?;
         Some(vFilePwrite { fd, offset, data })
     }

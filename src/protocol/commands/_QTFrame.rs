@@ -12,21 +12,21 @@ impl<'a> ParseCommand<'a> for QTFrame<'a> {
         let selector = s.next()?;
         Some(QTFrame(match selector as &[u8] {
             b"pc" => {
-                let addr = decode_hex_buf(s.next()?).ok()?;
+                let addr = s.next_hex_buf()?;
                 FrameRequest::AtPC(addr)
             }
             b"tdp" => {
-                let tp = Tracepoint(decode_hex(s.next()?).ok()?);
+                let tp = Tracepoint(s.next_hex()?);
                 FrameRequest::Hit(tp)
             }
             b"range" => {
-                let start = decode_hex_buf(s.next()?).ok()?;
-                let end = decode_hex_buf(s.next()?).ok()?;
+                let start = s.next_hex_buf()?;
+                let end = s.next_hex_buf()?;
                 FrameRequest::Between(start, end)
             }
             b"outside" => {
-                let start = decode_hex_buf(s.next()?).ok()?;
-                let end = decode_hex_buf(s.next()?).ok()?;
+                let start = s.next_hex_buf()?;
+                let end = s.next_hex_buf()?;
                 FrameRequest::Outside(start, end)
             }
             n => FrameRequest::Select(decode_hex(n).ok()?),

@@ -11,8 +11,8 @@ impl<'a> ParseCommand<'a> for P<'a> {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let body = buf.into_body();
         let mut body = body.split_on_mut(b'=');
-        let reg_id = decode_hex(body.next()?).ok()?;
-        let val = decode_hex_buf(body.next()?).ok()?;
+        let reg_id = body.next_hex()?;
+        let val = body.next_hex_buf()?;
         Some(P { reg_id, val })
     }
 }

@@ -13,11 +13,11 @@ impl<'a> ParseCommand<'a> for X<'a> {
         let body = buf.into_body();
 
         let mut body = body.splitn_on_mut(3, *b",:");
-        let addr = decode_hex_buf(body.next()?).ok()?;
+        let addr = body.next_hex_buf()?;
         // See the comment in `_m_upcase.rs` for why the `len` field is handled
         // this way. All the same rationale applies here (given that the X
         // packet is just a new-and-improved version of the M packet).
-        let _len: usize = decode_hex(body.next()?).ok()?;
+        let _len: usize = body.next_hex()?;
         let val = decode_bin_buf(body.next()?)?;
 
         Some(X { addr, val })

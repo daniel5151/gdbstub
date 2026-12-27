@@ -33,8 +33,8 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
         match body {
             [b'-', actions @ ..] => {
                 let mut params = actions.splitn_on_mut(4, b':');
-                let number = Tracepoint(decode_hex(params.next()?).ok()?);
-                let addr = decode_hex_buf(params.next()?).ok()?;
+                let number = Tracepoint(params.next_hex()?);
+                let addr = params.next_hex_buf()?;
                 let actions = params.next()?;
                 Some(QTDP::Extend(ExtendTDP {
                     number,
@@ -50,12 +50,11 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
                     x => (x, false),
                 };
                 let mut params = tracepoint.splitn_on_mut(6, b':');
-                let n = Tracepoint(decode_hex(params.next()?).ok()?);
-                let addr = decode_hex_buf(params.next()?).ok()?;
+                let n = Tracepoint(params.next_hex()?);
+                let addr = params.next_hex_buf()?;
                 let ena = params.next()?;
-                let step = decode_hex(params.next()?).ok()?;
-                let pass_and_end = params.next()?;
-                let pass = decode_hex(pass_and_end).ok()?;
+                let step = params.next_hex()?;
+                let pass = params.next_hex()?;
                 // TODO: parse `F` fast tracepoint options
                 // TODO: parse `X` tracepoint conditions
                 let options = params.next();

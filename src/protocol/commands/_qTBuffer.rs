@@ -13,9 +13,8 @@ impl<'a> ParseCommand<'a> for qTBuffer {
         let body = &buf[body_range];
 
         let mut req_opts = body.split_on(b',');
-        let (offset, length) = (req_opts.next()?, req_opts.next()?);
-        let offset = decode_hex(offset).ok()?;
-        let length = decode_hex(length).ok()?;
+        let offset = req_opts.next_hex()?;
+        let length = req_opts.next_hex()?;
         Some(qTBuffer { offset, length })
     }
 }

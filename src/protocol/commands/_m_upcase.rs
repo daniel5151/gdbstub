@@ -12,7 +12,7 @@ impl<'a> ParseCommand<'a> for M<'a> {
         let body = buf.into_body();
 
         let mut body = body.split_on_mut(*b",:");
-        let addr = decode_hex_buf(body.next()?).ok()?;
+        let addr = body.next_hex_buf()?;
         // The length part of the packet doesn't appear to actually be useful,
         // given that it can be trivially derived from the amount of data read
         // in via `val`.
@@ -26,8 +26,8 @@ impl<'a> ParseCommand<'a> for M<'a> {
         // actually occur in practice (and the fact that `gdbstub` has gotten
         // away with not handling this for many years at this point reinforces
         // that gut feeling).
-        let _len: usize = decode_hex(body.next()?).ok()?;
-        let val = decode_hex_buf(body.next()?).ok()?;
+        let _len: usize = body.next_hex()?;
+        let val = body.next_hex_buf()?;
 
         Some(M { addr, val })
     }
