@@ -2,6 +2,7 @@ use gdbstub::conn::Connection;
 
 // not the addresses of any device in particular
 const GDB_DATA: *mut u8 = 0x4000_0000 as *mut u8;
+const GDB_ERROR: *const u8 = 0x4000_0004 as *const u8;
 const LOG_DATA: *mut u8 = 0x4000_1000 as *mut u8;
 
 /// A UART, as found on pretty much any microcontroller.
@@ -21,6 +22,12 @@ impl Connection for Conn {
     type Error = &'static str;
 
     fn write(&mut self, b: u8) -> Result<(), &'static str> {
+        // NOTE: make sure writes can actually fail, like a real `Connection`.
+        // Otherwise the optimizer will DCE all of `gdbstub`'s write error
+        // handling paths, skewing binary size measurements.
+        if unsafe { GDB_ERROR.read_volatile() } != 0 {
+            return Err("UART write failed");
+        }
         unsafe { GDB_DATA.write_volatile(b) };
         Ok(())
     }
