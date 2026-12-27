@@ -39,12 +39,7 @@ impl<'a> ParseCommand<'a> for x<'a> {
         let addr_len = addr.len();
         let len = body.next_hex()?;
 
-        // ensures that `split_at_mut` doesn't panic
-        if buf.len() < body_range.start + addr_len {
-            return None;
-        }
-
-        let (addr, buf) = buf.split_at_mut(body_range.start + addr_len);
+        let (addr, buf) = buf.split_at_mut_checked(body_range.start + addr_len)?;
         let addr = addr.get(b"$x".len()..)?;
 
         Some(x { addr, len, buf })

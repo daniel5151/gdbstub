@@ -28,7 +28,7 @@ macro_rules! impl_to_le_bytes {
                     let len = core::mem::size_of::<$num>();
 
                     let buf = if buf.len() > len {
-                        let (extra, buf) = buf.split_at(buf.len() - len);
+                        let (extra, buf) = buf.split_at_checked(buf.len() - len)?;
                         if extra.iter().any(|&b| b != 0) {
                             return None
                         }

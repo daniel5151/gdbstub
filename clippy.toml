@@ -22,4 +22,8 @@ disallowed-methods = [
     { path = "str::from_utf8", reason = "pulls in UTF-8 validation. parse the bytes directly" },
     { path = "core::str::from_utf8", reason = "pulls in UTF-8 validation. parse the bytes directly" },
     { path = "str::parse", reason = "requires UTF-8 validation. parse the bytes directly" },
+
+    # `check-panics` only covers the extensions that `example_no_std` enables
+    { path = "slice::split_at", reason = "may panic. use `split_at_checked`" },
+    { path = "slice::split_at_mut", reason = "may panic. use `split_at_mut_checked`" },
 ]

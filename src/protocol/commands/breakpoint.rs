@@ -90,7 +90,7 @@ where
 {
     let (len, n) = (slice.len(), suffix.len());
     if n <= len {
-        let (head, tail) = slice.split_at_mut(len - n);
+        let (head, tail) = slice.split_at_mut_checked(len - n)?;
         if tail == suffix {
             return Some(head);
         }
