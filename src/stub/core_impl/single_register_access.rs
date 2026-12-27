@@ -43,7 +43,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 if len == 0 {
                     if let Some(size) = reg_size {
                         for _ in 0..size.get() {
-                            res.write_str("xx")?;
+                            res.write_str("xx");
                         }
                     } else {
                         return Err(Error::UnexpectedReg);
@@ -56,7 +56,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     } else {
                         buf = buf.get_mut(..len).ok_or(Error::PacketBufferOverflow)?;
                     }
-                    res.write_hex_buf(buf)?;
+                    res.write_hex_buf(buf);
                 }
                 HandlerStatus::Handled
             }

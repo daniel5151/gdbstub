@@ -45,7 +45,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             ExtendedMode::qC(_cmd) if ops.support_current_active_pid().is_some() => {
                 let ops = ops.support_current_active_pid().unwrap();
 
-                res.write_str("QC")?;
+                res.write_str("QC");
                 let pid = ops.current_active_pid().map_err(Error::TargetError)?;
                 let tid = match target.base_ops() {
                     BaseOps::SingleThread(_) => T::Tid::sentinel(),
@@ -76,7 +76,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         .multiprocess()
                         .then_some(SpecificIdKind::WithId(pid)),
                     tid: SpecificIdKind::WithId(tid.into_fully_qualified_tid()),
-                })?;
+                });
 
                 HandlerStatus::Handled
             }

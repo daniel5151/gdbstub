@@ -68,18 +68,18 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         // Reply with a valid thread-id or GDB issues a warning when more
         // than one thread is active
         if let Some(tid) = self.get_sane_any_tid(target)? {
-            res.write_str("T05thread:")?;
+            res.write_str("T05thread:");
             res.write_specific_thread_id(SpecificThreadId {
                 pid: self
                     .features
                     .multiprocess()
                     .then_some(SpecificIdKind::WithId(self.get_current_pid(target)?)),
                 tid: SpecificIdKind::WithId(tid),
-            })?;
+            });
         } else {
-            res.write_str("W00")?;
+            res.write_str("W00");
         }
-        res.write_str(";")?;
+        res.write_str(";");
         Ok(HandlerStatus::Handled)
     }
 
@@ -111,35 +111,35 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     }
                 }
 
-                res.write_str("PacketSize=")?;
-                res.write_num(cmd.packet_buffer_len)?;
+                res.write_str("PacketSize=");
+                res.write_num(cmd.packet_buffer_len);
 
                 // these are the few features that gdbstub unconditionally
                 // supports
-                res.write_str(concat!(";vContSupported+", ";multiprocess+",))?;
+                res.write_str(concat!(";vContSupported+", ";multiprocess+",));
 
                 if target.use_no_ack_mode() {
-                    res.write_str(";QStartNoAckMode+")?;
+                    res.write_str(";QStartNoAckMode+");
                 }
 
                 if target.use_fork_stop_reason() {
-                    res.write_str(";fork-events+")?;
+                    res.write_str(";fork-events+");
                 }
 
                 if target.use_vfork_stop_reason() {
-                    res.write_str(";vfork-events+")?;
+                    res.write_str(";vfork-events+");
                 }
 
                 if target.use_vforkdone_stop_reason() {
-                    res.write_str(";vforkdone-events+")?;
+                    res.write_str(";vforkdone-events+");
                 }
 
                 if target.use_exec_stop_reason() {
-                    res.write_str(";exec-events+")?;
+                    res.write_str(";exec-events+");
                 }
 
                 if target.use_x_lowcase_packet() {
-                    res.write_str(";binary-upload+")?;
+                    res.write_str(";binary-upload+");
                 }
 
                 if let Some(resume_ops) = target.base_ops().resume_ops() {
@@ -155,43 +155,43 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     };
 
                     if reverse_cont {
-                        res.write_str(";ReverseContinue+")?;
+                        res.write_str(";ReverseContinue+");
                     }
 
                     if reverse_step {
-                        res.write_str(";ReverseStep+")?;
+                        res.write_str(";ReverseStep+");
                     }
                 }
 
                 if let Some(ops) = target.support_extended_mode() {
                     if ops.support_configure_aslr().is_some() {
-                        res.write_str(";QDisableRandomization+")?;
+                        res.write_str(";QDisableRandomization+");
                     }
 
                     if ops.support_configure_env().is_some() {
-                        res.write_str(";QEnvironmentHexEncoded+")?;
-                        res.write_str(";QEnvironmentUnset+")?;
-                        res.write_str(";QEnvironmentReset+")?;
+                        res.write_str(";QEnvironmentHexEncoded+");
+                        res.write_str(";QEnvironmentUnset+");
+                        res.write_str(";QEnvironmentReset+");
                     }
 
                     if ops.support_configure_startup_shell().is_some() {
-                        res.write_str(";QStartupWithShell+")?;
+                        res.write_str(";QStartupWithShell+");
                     }
 
                     if ops.support_configure_working_dir().is_some() {
-                        res.write_str(";QSetWorkingDir+")?;
+                        res.write_str(";QSetWorkingDir+");
                     }
                 }
 
                 if let Some(ops) = target.support_breakpoints() {
                     if ops.support_sw_breakpoint().is_some() {
-                        res.write_str(";swbreak+")?;
+                        res.write_str(";swbreak+");
                     }
 
                     if ops.support_hw_breakpoint().is_some()
                         || ops.support_hw_watchpoint().is_some()
                     {
-                        res.write_str(";hwbreak+")?;
+                        res.write_str(";hwbreak+");
                     }
                 }
 
@@ -213,41 +213,41 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     // report support for one extension however:
                     // * `QTBuffer:size` for configuring the trace buffer size,
                     //   since the target is allowed to implement it as a no-op.
-                    res.write_str(";QTBuffer:size+")?;
+                    res.write_str(";QTBuffer:size+");
                     if ops.support_tracepoint_source().is_some() {
-                        res.write_str(";TracepointSource+")?;
+                        res.write_str(";TracepointSource+");
                     }
                 }
 
                 if target.support_catch_syscalls().is_some() {
-                    res.write_str(";QCatchSyscalls+")?;
+                    res.write_str(";QCatchSyscalls+");
                 }
 
                 if target.use_target_description_xml()
                     && (T::Arch::target_description_xml().is_some()
                         || target.support_target_description_xml_override().is_some())
                 {
-                    res.write_str(";qXfer:features:read+")?;
+                    res.write_str(";qXfer:features:read+");
                 }
 
                 if target.support_memory_map().is_some() {
-                    res.write_str(";qXfer:memory-map:read+")?;
+                    res.write_str(";qXfer:memory-map:read+");
                 }
 
                 if target.support_exec_file().is_some() {
-                    res.write_str(";qXfer:exec-file:read+")?;
+                    res.write_str(";qXfer:exec-file:read+");
                 }
 
                 if target.support_auxv().is_some() {
-                    res.write_str(";qXfer:auxv:read+")?;
+                    res.write_str(";qXfer:auxv:read+");
                 }
 
                 if target.support_libraries_svr4().is_some() {
-                    res.write_str(";qXfer:libraries-svr4:read+")?;
+                    res.write_str(";qXfer:libraries-svr4:read+");
                 }
 
                 if target.support_libraries().is_some() {
-                    res.write_str(";qXfer:libraries:read+")?;
+                    res.write_str(";qXfer:libraries:read+");
                 }
 
                 HandlerStatus::Handled
@@ -274,7 +274,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         }
                     }
                 };
-                res.write_str(if is_attached { "1" } else { "0" })?;
+                res.write_str(if is_attached { "1" } else { "0" });
                 HandlerStatus::Handled
             }
             Base::g(_) => {
@@ -287,17 +287,10 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 }
                 .handle_error()?;
 
-                let mut err = Ok(());
-                regs.gdb_serialize(|val| {
-                    let res = match val {
-                        Some(b) => res.write_hex_buf(&[b]),
-                        None => res.write_str("xx"),
-                    };
-                    if let Err(e) = res {
-                        err = Err(e);
-                    }
+                regs.gdb_serialize(|val| match val {
+                    Some(b) => res.write_hex_buf(&[b]),
+                    None => res.write_str("xx"),
                 });
-                err?;
                 HandlerStatus::Handled
             }
             Base::G(cmd) => {
@@ -365,7 +358,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 if should_terminate {
                     // manually write OK, since we need to return a
                     // DisconnectReason
-                    res.write_str("OK")?;
+                    res.write_str("OK");
                     HandlerStatus::Disconnect(DisconnectReason::Kill)
                 } else {
                     HandlerStatus::NeedsOk
@@ -376,7 +369,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 // extended mode
                 let _pid = cmd.pid;
                 // manually write OK, since we need to return a DisconnectReason
-                res.write_str("OK")?;
+                res.write_str("OK");
                 HandlerStatus::Disconnect(DisconnectReason::Disconnect)
             }
 
@@ -420,7 +413,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 HandlerStatus::NeedsOk
             }
             Base::qfThreadInfo(_) => {
-                res.write_str("m")?;
+                res.write_str("m");
                 let pid = self.get_current_pid(target)?;
 
                 match target.base_ops() {
@@ -430,41 +423,30 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                             .multiprocess()
                             .then_some(SpecificIdKind::WithId(pid)),
                         tid: SpecificIdKind::WithId(SINGLE_THREAD_TID),
-                    })?,
+                    }),
                     BaseOps::MultiThread(ops) => {
-                        let mut err: Result<_, Error<T::Error, C::Error>> = Ok(());
                         let mut first = true;
                         ops.list_active_threads(&mut |tid| {
-                            // TODO: replace this with a try block (once
-                            // stabilized)
-                            let e = (|| {
-                                if !first {
-                                    res.write_str(",")?
-                                }
-                                first = false;
-                                res.write_specific_thread_id(SpecificThreadId {
-                                    pid: self
-                                        .features
-                                        .multiprocess()
-                                        .then_some(SpecificIdKind::WithId(pid)),
-                                    tid: SpecificIdKind::WithId(tid.into_fully_qualified_tid()),
-                                })?;
-                                Ok(())
-                            })();
-
-                            if let Err(e) = e {
-                                err = Err(e)
+                            if !first {
+                                res.write_str(",")
                             }
+                            first = false;
+                            res.write_specific_thread_id(SpecificThreadId {
+                                pid: self
+                                    .features
+                                    .multiprocess()
+                                    .then_some(SpecificIdKind::WithId(pid)),
+                                tid: SpecificIdKind::WithId(tid.into_fully_qualified_tid()),
+                            });
                         })
                         .map_err(Error::TargetError)?;
-                        err?;
                     }
                 }
 
                 HandlerStatus::Handled
             }
             Base::qsThreadInfo(_) => {
-                res.write_str("l")?;
+                res.write_str("l");
                 HandlerStatus::Handled
             }
             Base::T(cmd) => {
@@ -499,10 +481,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
 // shared by both the 'm' and 'x' packet handlers
 pub(crate) fn read_addr_handler<C: Connection, T: Target>(
-    mut write_res: impl FnMut(
-        usize,
-        &[u8],
-    ) -> Result<(), crate::protocol::ResponseWriterError<C::Error>>,
+    mut write_res: impl FnMut(usize, &[u8]),
     current_mem_tid: T::Tid,
     target: &mut T,
     buf: &mut [u8],
@@ -529,7 +508,7 @@ pub(crate) fn read_addr_handler<C: Connection, T: Target>(
 
         // TODO: add more specific error variant?
         let data = data.get(..data_len).ok_or(Error::PacketBufferOverflow)?;
-        write_res(i, data)?;
+        write_res(i, data);
 
         n -= chunk_size;
         i += chunk_size;

@@ -22,11 +22,11 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     .get_libraries_svr4(cmd.offset, cmd.length, cmd.buf)
                     .handle_error()?;
                 if ret == 0 {
-                    res.write_str("l")?;
+                    res.write_str("l");
                 } else {
-                    res.write_str("m")?;
+                    res.write_str("m");
                     // TODO: add more specific error variant?
-                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?)?;
+                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
                 }
                 HandlerStatus::Handled
             }
@@ -54,10 +54,10 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     .get_libraries(cmd.offset, cmd.length, cmd.buf)
                     .handle_error()?;
                 if ret == 0 {
-                    res.write_str("l")?;
+                    res.write_str("l");
                 } else {
-                    res.write_str("m")?;
-                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?)?;
+                    res.write_str("m");
+                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
                 }
                 HandlerStatus::Handled
             }

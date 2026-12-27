@@ -248,7 +248,7 @@ where
     C: Connection,
 {
     target: &'t mut T,
-    res: ResponseWriterState,
+    res: ResponseWriterState<C::Error>,
     gdb: GdbStubStateMachineInner<'a, state::Running, T, C>,
 }
 
@@ -313,10 +313,10 @@ where
         let mut res = ResponseWriter::from_state(&mut gdb.i.conn, res);
 
         let reg = reg_id.to_raw_id().ok_or(InternalError::MissingToRawId)?;
-        res.write_num(reg).map_err(InternalError::from)?;
-        res.write_str(":").map_err(InternalError::from)?;
-        res.write_hex_buf(value).map_err(InternalError::from)?;
-        res.write_str(";").map_err(InternalError::from)?;
+        res.write_num(reg);
+        res.write_str(":");
+        res.write_hex_buf(value);
+        res.write_str(";");
 
         Ok(Self {
             target,
@@ -347,9 +347,9 @@ where
 
         let mut res = ResponseWriter::from_state(&mut gdb.i.conn, res);
 
-        res.write_str("core:").map_err(InternalError::from)?;
-        res.write_num(core).map_err(InternalError::from)?;
-        res.write_str(";").map_err(InternalError::from)?;
+        res.write_str("core:");
+        res.write_num(core);
+        res.write_str(";");
 
         Ok(StopReasonReporter {
             target,
@@ -391,7 +391,7 @@ where
 
         let mut res = ResponseWriter::from_state(&mut gdb.i.conn, res);
 
-        gdb.i.inner.finish_done_step(&mut res)?;
+        gdb.i.inner.finish_done_step(&mut res);
         res.flush().map_err(InternalError::from)?;
 
         Ok(gdb.transition(state::Idle {}).into())
@@ -413,7 +413,7 @@ where
 
         let mut res = ResponseWriter::from_state(&mut gdb.i.conn, res);
 
-        gdb.i.inner.finish_terminated(&mut res, signal)?;
+        gdb.i.inner.finish_terminated(&mut res, signal);
         res.flush().map_err(InternalError::from)?;
 
         Ok(gdb
@@ -439,7 +439,7 @@ where
 
         let mut res = ResponseWriter::from_state(&mut gdb.i.conn, res);
 
-        gdb.i.inner.finish_exited(&mut res, code)?;
+        gdb.i.inner.finish_exited(&mut res, code);
         res.flush().map_err(InternalError::from)?;
 
         Ok(gdb
@@ -465,7 +465,7 @@ where
 
         let mut res = ResponseWriter::from_state(&mut gdb.i.conn, res);
 
-        gdb.i.inner.finish_signal(&mut res, signal)?;
+        gdb.i.inner.finish_signal(&mut res, signal);
         res.flush().map_err(InternalError::from)?;
 
         Ok(gdb.transition(state::Idle {}).into())
@@ -841,8 +841,8 @@ where
     /// correctly in GDB's console).
     pub fn write_raw(&mut self, data: &[u8]) -> Result<(), GdbStubError<T::Error, C::Error>> {
         let mut res = ResponseWriter::new(self.gdb.borrow_conn(), self.use_rle);
-        res.write_str("O").map_err(InternalError::from)?;
-        res.write_hex_buf(data).map_err(InternalError::from)?;
+        res.write_str("O");
+        res.write_hex_buf(data);
         res.flush().map_err(InternalError::from)?;
         Ok(())
     }

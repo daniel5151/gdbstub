@@ -27,7 +27,7 @@ bitflags::bitflags! {
     }
 }
 
-impl ResponseWriterState {
+impl<E> ResponseWriterState<E> {
     fn enable_rle(&mut self) {
         self.status.insert(ResponseWriterStatus::USE_RLE);
     }
@@ -45,8 +45,10 @@ impl ResponseWriterState {
     }
 }
 
-#[derive(Default)]
-pub struct ResponseWriterState {
+pub struct ResponseWriterState<E> {
+    // first connection write error encountered, if any
+    error: Option<E>,
+
     status: ResponseWriterStatus,
     checksum: u8,
 
@@ -58,10 +60,31 @@ pub struct ResponseWriterState {
     msg: Vec<u8>,
 }
 
+// manual impl to avoid an unnecessary `E: Default` bound
+impl<E> Default for ResponseWriterState<E> {
+    fn default() -> Self {
+        ResponseWriterState {
+            error: None,
+            status: ResponseWriterStatus::default(),
+            checksum: 0,
+            rle_char: 0,
+            rle_repeat: 0,
+            #[cfg(feature = "trace-pkt")]
+            msg: Vec::new(),
+        }
+    }
+}
+
 /// A wrapper around [`Connection`] that computes the single-byte checksum of
-/// incoming / outgoing data.
+/// outgoing packets (and optionally applies RLE compression).
+///
+/// Write methods are infallible and latch the first connection error
+/// internally, ignoring subsequent writes until [`flush`](Self::flush) returns
+/// it. Deferring error reporting avoids emitting early-return branches after
+/// every individual write call across all packet handlers, saving significant
+/// code size.
 pub struct ResponseWriter<'a, C: Connection> {
-    state: ResponseWriterState,
+    state: ResponseWriterState<C::Error>,
     inner: &'a mut C,
 }
 
@@ -75,42 +98,47 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
         Self { inner, state }
     }
 
-    pub fn into_state(self) -> ResponseWriterState {
+    pub fn into_state(self) -> ResponseWriterState<C::Error> {
         self.state
     }
 
-    pub fn from_state(inner: &'a mut C, state: ResponseWriterState) -> Self {
+    pub fn from_state(inner: &'a mut C, state: ResponseWriterState<C::Error>) -> Self {
         Self { inner, state }
     }
 
-    /// Consumes self, writing out the final '#' and checksum
+    /// Consumes self, writing out the trailing `#` and checksum, and flushes
+    /// the underlying connection.
+    ///
+    /// Returns the first connection error encountered during writing (or
+    /// flushing), if any.
     pub fn flush(mut self) -> Result<(), Error<C::Error>> {
         // don't include the '#' in checksum calculation
         let checksum = if self.state.rle_enabled() {
-            self.write(b'#')?;
+            self.write(b'#');
             // (note: even though `self.write` was called, the the '#' char
             // hasn't been added to the checksum, and is just sitting in the RLE
             // buffer)
             self.state.checksum
         } else {
             let checksum = self.state.checksum;
-            self.write(b'#')?;
+            self.write(b'#');
             checksum
         };
 
-        self.write_hex(checksum)?;
+        self.write_hex(checksum);
 
         // HACK: "write" a dummy char to force an RLE flush
         if self.state.rle_enabled() {
-            self.write(0)?;
+            self.write(0);
         }
 
         #[cfg(feature = "trace-pkt")]
         trace!("--> ${}", String::from_utf8_lossy(&self.state.msg));
 
-        self.inner.flush().map_err(Error)?;
-
-        Ok(())
+        match self.state.error {
+            Some(e) => Err(Error(e)),
+            None => self.inner.flush().map_err(Error),
+        }
     }
 
     /// Get a mutable reference to the underlying connection.
@@ -118,7 +146,11 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
         self.inner
     }
 
-    fn inner_write(&mut self, byte: u8) -> Result<(), Error<C::Error>> {
+    fn inner_write(&mut self, byte: u8) {
+        if self.state.error.is_some() {
+            return;
+        }
+
         #[cfg(feature = "trace-pkt")]
         if log_enabled!(log::Level::Trace) {
             if self.state.rle_enabled() {
@@ -139,14 +171,19 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
 
         if !self.state.started() {
             self.state.start();
-            self.inner.write(b'$').map_err(Error)?;
+            if let Err(e) = self.inner.write(b'$') {
+                self.state.error = Some(e);
+                return;
+            }
         }
 
         self.state.checksum = self.state.checksum.wrapping_add(byte);
-        self.inner.write(byte).map_err(Error)
+        if let Err(e) = self.inner.write(byte) {
+            self.state.error = Some(e);
+        }
     }
 
-    fn write(&mut self, byte: u8) -> Result<(), Error<C::Error>> {
+    fn write(&mut self, byte: u8) {
         if !self.state.rle_enabled() {
             return self.inner_write(byte);
         }
@@ -159,49 +196,48 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
             (ASCII_FIRST_PRINT - 4 + (self.state.rle_repeat + 1)) <= ASCII_LAST_PRINT;
         if byte == self.state.rle_char && rle_printable {
             self.state.rle_repeat += 1;
-            Ok(())
-        } else {
-            loop {
-                match self.state.rle_repeat {
-                    0 => {} // happens once, after the first char is written
-                    // RLE doesn't win, just output the byte
-                    1 | 2 | 3 => {
-                        for _ in 0..self.state.rle_repeat {
-                            self.inner_write(self.state.rle_char)?
-                        }
-                    }
-                    // RLE would output an invalid char ('#' or '$')
-                    7 | 8 => {
-                        self.inner_write(self.state.rle_char)?;
-                        self.state.rle_repeat -= 1;
-                        continue;
-                    }
-                    // RLE wins for repetitions >4
-                    _ => {
-                        self.inner_write(self.state.rle_char)?;
-                        self.inner_write(b'*')?;
-                        self.inner_write(ASCII_FIRST_PRINT - 4 + self.state.rle_repeat)?;
+            return;
+        }
+
+        loop {
+            match self.state.rle_repeat {
+                0 => {} // happens once, after the first char is written
+                // RLE doesn't win, just output the byte
+                1 | 2 | 3 => {
+                    for _ in 0..self.state.rle_repeat {
+                        self.inner_write(self.state.rle_char)
                     }
                 }
-
-                self.state.rle_char = byte;
-                self.state.rle_repeat = 1;
-
-                break Ok(());
+                // RLE would output an invalid char ('#' or '$')
+                7 | 8 => {
+                    self.inner_write(self.state.rle_char);
+                    self.state.rle_repeat -= 1;
+                    continue;
+                }
+                // RLE wins for repetitions >4
+                _ => {
+                    self.inner_write(self.state.rle_char);
+                    self.inner_write(b'*');
+                    self.inner_write(ASCII_FIRST_PRINT - 4 + self.state.rle_repeat);
+                }
             }
+
+            self.state.rle_char = byte;
+            self.state.rle_repeat = 1;
+
+            break;
         }
     }
 
     /// Write an entire string over the connection.
-    pub fn write_str(&mut self, s: &str) -> Result<(), Error<C::Error>> {
+    pub fn write_str(&mut self, s: &str) {
         for b in s.as_bytes().iter() {
-            self.write(*b)?;
+            self.write(*b);
         }
-        Ok(())
     }
 
     /// Write a single byte as a hex string (two ascii chars)
-    fn write_hex(&mut self, byte: u8) -> Result<(), Error<C::Error>> {
+    fn write_hex(&mut self, byte: u8) {
         for &digit in [(byte & 0xf0) >> 4, byte & 0x0f].iter() {
             let c = match digit {
                 0..=9 => b'0' + digit,
@@ -224,36 +260,33 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
                 // using the latest Rust compiler). YMMV on other platforms.
                 _ => digit,
             };
-            self.write(c)?;
+            self.write(c);
         }
-        Ok(())
     }
 
     /// Write a byte-buffer as a hex string (i.e: two ascii chars / byte).
-    pub fn write_hex_buf(&mut self, data: &[u8]) -> Result<(), Error<C::Error>> {
+    pub fn write_hex_buf(&mut self, data: &[u8]) {
         for b in data.iter() {
-            self.write_hex(*b)?;
+            self.write_hex(*b);
         }
-        Ok(())
     }
 
     /// Write data using the binary protocol.
-    pub fn write_binary(&mut self, data: &[u8]) -> Result<(), Error<C::Error>> {
+    pub fn write_binary(&mut self, data: &[u8]) {
         for &b in data.iter() {
             match b {
                 b'#' | b'$' | b'}' | b'*' => {
-                    self.write(b'}')?;
-                    self.write(b ^ 0x20)?
+                    self.write(b'}');
+                    self.write(b ^ 0x20)
                 }
-                _ => self.write(b)?,
+                _ => self.write(b),
             }
         }
-        Ok(())
     }
 
     /// Write a number as a big-endian hex string using the most compact
     /// representation possible (i.e: trimming leading zeros).
-    pub fn write_num<D: BeBytes + PrimInt>(&mut self, digit: D) -> Result<(), Error<C::Error>> {
+    pub fn write_num<D: BeBytes + PrimInt>(&mut self, digit: D) {
         // fast-path single-byte values (e.g: signals, errno codes) straight to
         // `write_hex` to avoid monomorphizing the zero-trimming loop for `u8`.
         if let (1, Some(byte)) = (size_of::<D>(), digit.to_u8()) {
@@ -269,17 +302,13 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
         let len = digit.to_be_bytes(&mut buf).unwrap();
         let buf = &buf[..len];
         for b in buf.iter().copied().skip_while(|&b| b == 0) {
-            self.write_hex(b)?
+            self.write_hex(b)
         }
-        Ok(())
     }
 
     /// Write a number as a decimal string, converting every digit to an ascii
     /// char.
-    pub fn write_dec<D: PrimInt + CheckedRem>(
-        &mut self,
-        mut digit: D,
-    ) -> Result<(), Error<C::Error>> {
+    pub fn write_dec<D: PrimInt + CheckedRem>(&mut self, mut digit: D) {
         if digit.is_zero() {
             return self.write(b'0');
         }
@@ -303,33 +332,27 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
                     byte += 1 << i;
                 }
             }
-            self.write(b'0' + byte)?;
+            self.write(b'0' + byte);
             digit = digit % pow_10;
             pow_10 = pow_10 / ten;
         }
-        Ok(())
     }
 
     #[inline]
-    fn write_specific_id_kind(&mut self, tid: SpecificIdKind) -> Result<(), Error<C::Error>> {
+    fn write_specific_id_kind(&mut self, tid: SpecificIdKind) {
         match tid {
-            SpecificIdKind::All => self.write_str("-1")?,
-            SpecificIdKind::WithId(id) => self.write_num(id.get())?,
+            SpecificIdKind::All => self.write_str("-1"),
+            SpecificIdKind::WithId(id) => self.write_num(id.get()),
         };
-        Ok(())
     }
 
-    pub fn write_specific_thread_id(
-        &mut self,
-        tid: SpecificThreadId,
-    ) -> Result<(), Error<C::Error>> {
+    pub fn write_specific_thread_id(&mut self, tid: SpecificThreadId) {
         if let Some(pid) = tid.pid {
-            self.write_str("p")?;
-            self.write_specific_id_kind(pid)?;
-            self.write_str(".")?;
+            self.write_str("p");
+            self.write_specific_id_kind(pid);
+            self.write_str(".");
         }
-        self.write_specific_id_kind(tid.tid)?;
-        Ok(())
+        self.write_specific_id_kind(tid.tid);
     }
 }
 
@@ -384,7 +407,7 @@ mod tests {
     fn rle_avoids_hash() {
         let mut conn = MockConnection::new();
         let mut writer = ResponseWriter::new(&mut conn, true);
-        writer.write_str("0000000").unwrap();
+        writer.write_str("0000000");
         writer.flush().unwrap();
         assert_no_special_chars_in_body(&conn.data);
     }
@@ -394,7 +417,7 @@ mod tests {
     fn rle_avoids_dollar() {
         let mut conn = MockConnection::new();
         let mut writer = ResponseWriter::new(&mut conn, true);
-        writer.write_str("00000000").unwrap();
+        writer.write_str("00000000");
         writer.flush().unwrap();
         assert_no_special_chars_in_body(&conn.data);
     }

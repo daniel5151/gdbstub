@@ -28,14 +28,14 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 match cmd {
                     vCont::Query => {
                         // Continue is part of the base protocol
-                        res.write_str("vCont;c;C")?;
+                        res.write_str("vCont;c;C");
 
                         // Single stepping is optional
                         if match &mut ops {
                             ResumeOps::SingleThread(ops) => ops.support_single_step().is_some(),
                             ResumeOps::MultiThread(ops) => ops.support_single_step().is_some(),
                         } {
-                            res.write_str(";s;S")?;
+                            res.write_str(";s;S");
                         }
 
                         // Range stepping is optional
@@ -43,7 +43,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                             ResumeOps::SingleThread(ops) => ops.support_range_step().is_some(),
                             ResumeOps::MultiThread(ops) => ops.support_range_step().is_some(),
                         } {
-                            res.write_str(";r")?;
+                            res.write_str(";r");
                         }
 
                         // doesn't actually invoke vCont
@@ -302,67 +302,48 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         tid: Option<T::Tid>,
         signal: Signal,
     ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("T")?;
-        res.write_num(signal.0)?;
+        res.write_str("T");
+        res.write_num(signal.0);
 
         if let Some(tid) = tid {
             self.current_mem_tid = tid;
 
-            res.write_str("thread:")?;
+            res.write_str("thread:");
             res.write_specific_thread_id(SpecificThreadId {
                 pid: self
                     .features
                     .multiprocess()
                     .then_some(SpecificIdKind::WithId(self.get_current_pid(target)?)),
                 tid: SpecificIdKind::WithId(tid.into_fully_qualified_tid()),
-            })?;
-            res.write_str(";")?;
+            });
+            res.write_str(";");
         }
 
         Ok(())
     }
 
     #[inline(always)]
-    pub(crate) fn finish_done_step(
-        &mut self,
-        res: &mut ResponseWriter<'_, C>,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("S")?;
-        res.write_num(Signal::SIGTRAP.0)?;
-        Ok(())
+    pub(crate) fn finish_done_step(&mut self, res: &mut ResponseWriter<'_, C>) {
+        res.write_str("S");
+        res.write_num(Signal::SIGTRAP.0);
     }
 
     #[inline(always)]
-    pub(crate) fn finish_signal(
-        &mut self,
-        res: &mut ResponseWriter<'_, C>,
-        sig: Signal,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("S")?;
-        res.write_num(sig.0)?;
-        Ok(())
+    pub(crate) fn finish_signal(&mut self, res: &mut ResponseWriter<'_, C>, sig: Signal) {
+        res.write_str("S");
+        res.write_num(sig.0);
     }
 
     #[inline(always)]
-    pub(crate) fn finish_exited(
-        &mut self,
-        res: &mut ResponseWriter<'_, C>,
-        code: u8,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("W")?;
-        res.write_num(code)?;
-        Ok(())
+    pub(crate) fn finish_exited(&mut self, res: &mut ResponseWriter<'_, C>, code: u8) {
+        res.write_str("W");
+        res.write_num(code);
     }
 
     #[inline(always)]
-    pub(crate) fn finish_terminated(
-        &mut self,
-        res: &mut ResponseWriter<'_, C>,
-        sig: Signal,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("X")?;
-        res.write_num(sig.0)?;
-        Ok(())
+    pub(crate) fn finish_terminated(&mut self, res: &mut ResponseWriter<'_, C>, sig: Signal) {
+        res.write_str("X");
+        res.write_num(sig.0);
     }
 
     #[inline(always)]
@@ -395,7 +376,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         crate::__dead_code_marker!("sw_breakpoint", "stop_reason");
 
         self.write_stop_common(res, target, Some(tid), Signal::SIGTRAP)?;
-        res.write_str("swbreak:;")?;
+        res.write_str("swbreak:;");
         Ok(())
     }
 
@@ -417,7 +398,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         crate::__dead_code_marker!("hw_breakpoint", "stop_reason");
 
         self.write_stop_common(res, target, Some(tid), Signal::SIGTRAP)?;
-        res.write_str("hwbreak:;")?;
+        res.write_str("hwbreak:;");
         Ok(())
     }
 
@@ -446,9 +427,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             WatchKind::Write => "watch:",
             WatchKind::Read => "rwatch:",
             WatchKind::ReadWrite => "awatch:",
-        })?;
-        res.write_num(addr)?;
-        res.write_str(";")?;
+        });
+        res.write_num(addr);
+        res.write_str(";");
         Ok(())
     }
 
@@ -485,12 +466,12 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         self.write_stop_common(res, target, tid, Signal::SIGTRAP)?;
 
-        res.write_str("replaylog:")?;
+        res.write_str("replaylog:");
         res.write_str(match pos {
             ReplayLogPosition::Begin => "begin",
             ReplayLogPosition::End => "end",
-        })?;
-        res.write_str(";")?;
+        });
+        res.write_str(";");
         Ok(())
     }
 
@@ -514,9 +495,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         res.write_str(match position {
             CatchSyscallPosition::Entry => "syscall_entry:",
             CatchSyscallPosition::Return => "syscall_return:",
-        })?;
-        res.write_num(number)?;
-        res.write_str(";")?;
+        });
+        res.write_num(number);
+        res.write_str(";");
         Ok(())
     }
 
@@ -528,7 +509,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         tid: T::Tid,
     ) -> Result<(), Error<T::Error, C::Error>> {
         self.write_stop_common(res, target, Some(tid), Signal::SIGTRAP)?;
-        res.write_str("library:;")?;
+        res.write_str("library:;");
         Ok(())
     }
 
@@ -546,15 +527,15 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         crate::__dead_code_marker!("fork_events", "stop_reason");
         self.write_stop_common(res, target, Some(cur_tid), Signal::SIGTRAP)?;
-        res.write_str("fork:")?;
+        res.write_str("fork:");
         res.write_specific_thread_id(SpecificThreadId {
             pid: self
                 .features
                 .multiprocess()
                 .then_some(SpecificIdKind::WithId(self.get_current_pid(target)?)),
             tid: SpecificIdKind::WithId(new_tid.into_fully_qualified_tid()),
-        })?;
-        res.write_str(";")?;
+        });
+        res.write_str(";");
         Ok(())
     }
 
@@ -572,15 +553,15 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         crate::__dead_code_marker!("vfork_events", "stop_reason");
         self.write_stop_common(res, target, Some(cur_tid), Signal::SIGTRAP)?;
-        res.write_str("vfork:")?;
+        res.write_str("vfork:");
         res.write_specific_thread_id(SpecificThreadId {
             pid: self
                 .features
                 .multiprocess()
                 .then_some(SpecificIdKind::WithId(self.get_current_pid(target)?)),
             tid: SpecificIdKind::WithId(new_tid.into_fully_qualified_tid()),
-        })?;
-        res.write_str(";")?;
+        });
+        res.write_str(";");
         Ok(())
     }
 
@@ -597,7 +578,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         crate::__dead_code_marker!("vforkdone_events", "stop_reason");
         self.write_stop_common(res, target, Some(tid), Signal::SIGTRAP)?;
-        res.write_str("vforkdone:;")?;
+        res.write_str("vforkdone:;");
         Ok(())
     }
 
@@ -614,9 +595,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         crate::__dead_code_marker!("vforkdone_events", "stop_reason");
         self.write_stop_common(res, target, None, Signal::SIGTRAP)?;
-        res.write_str("exec:")?;
-        res.write_hex_buf(path)?;
-        res.write_str(";")?;
+        res.write_str("exec:");
+        res.write_hex_buf(path);
+        res.write_str(";");
         Ok(())
     }
 }

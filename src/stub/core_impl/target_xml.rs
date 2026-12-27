@@ -42,10 +42,10 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 };
 
                 if data.is_empty() {
-                    res.write_str("l")?;
+                    res.write_str("l");
                 } else {
-                    res.write_str("m")?;
-                    res.write_binary(data)?;
+                    res.write_str("m");
+                    res.write_binary(data);
                 }
                 HandlerStatus::Handled
             }

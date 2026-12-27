@@ -25,8 +25,8 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     // TODO: replace this with a try block (once stabilized)
                     let e = (|| {
                         let mut res = ResponseWriter::new(res.as_conn(), use_rle);
-                        res.write_str("O")?;
-                        res.write_hex_buf(msg)?;
+                        res.write_str("O");
+                        res.write_hex_buf(msg);
                         res.flush()?;
                         Ok(())
                     })();

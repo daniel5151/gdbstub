@@ -1,7 +1,6 @@
 use super::prelude::*;
 use crate::arch::Arch;
 use crate::internal::BeBytes;
-use crate::protocol::ResponseWriterError;
 use crate::protocol::SplitExt;
 use crate::protocol::commands::_QTDP::CreateTDP;
 use crate::protocol::commands::_QTDP::ExtendTDP;
@@ -44,22 +43,17 @@ impl<U: BeBytes> NewTracepoint<U> {
 
 impl<U: crate::internal::BeBytes + num_traits::Zero + PrimInt> NewTracepoint<U> {
     /// Write this as a qTfP/qTsP response
-    pub(crate) fn write<T: Target, C: Connection>(
-        &self,
-        res: &mut ResponseWriter<'_, C>,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("T")?;
-        res.write_num(self.number.0)?;
-        res.write_str(":")?;
-        res.write_num(self.addr)?;
-        res.write_str(":")?;
-        res.write_str(if self.enabled { "E" } else { "D" })?;
-        res.write_str(":")?;
-        res.write_num(self.step_count)?;
-        res.write_str(":")?;
-        res.write_num(self.pass_count)?;
-
-        Ok(())
+    pub(crate) fn write<C: Connection>(&self, res: &mut ResponseWriter<'_, C>) {
+        res.write_str("T");
+        res.write_num(self.number.0);
+        res.write_str(":");
+        res.write_num(self.addr);
+        res.write_str(":");
+        res.write_str(if self.enabled { "E" } else { "D" });
+        res.write_str(":");
+        res.write_num(self.step_count);
+        res.write_str(":");
+        res.write_num(self.pass_count);
     }
 }
 
@@ -201,158 +195,142 @@ impl<'a, U: BeBytes> SourceTracepoint<'a, U> {
 }
 impl<U: crate::internal::BeBytes + num_traits::Zero + PrimInt> SourceTracepoint<'_, U> {
     /// Write this as a qTfP/qTsP response
-    pub(crate) fn write<T: Target, C: Connection>(
-        &self,
-        res: &mut ResponseWriter<'_, C>,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("Z")?;
-        res.write_num(self.number.0)?;
-        res.write_str(":")?;
-        res.write_num(self.addr)?;
-        res.write_str(":")?;
+    pub(crate) fn write<C: Connection>(&self, res: &mut ResponseWriter<'_, C>) {
+        res.write_str("Z");
+        res.write_num(self.number.0);
+        res.write_str(":");
+        res.write_num(self.addr);
+        res.write_str(":");
         res.write_str(match self.kind {
             TracepointSourceType::At => "at",
             TracepointSourceType::Cond => "cond",
             TracepointSourceType::Cmd => "cmd",
-        })?;
-        res.write_str(":")?;
+        });
+        res.write_str(":");
         // We use the start and slen from the SourceTracepoint instead of
         // start=0 slen=bytes.len() because, although we can assume GDB to be
         // able to handle arbitrary sized packets, the target implementation
         // might still be giving us chunked source (such as if it's parroting
         // the chunked source that GDB initially gave us).
-        res.write_num(self.start)?;
-        res.write_str(":")?;
-        res.write_num(self.slen)?;
-        res.write_str(":")?;
-        res.write_hex_buf(self.bytes.as_ref())?;
-
-        Ok(())
+        res.write_num(self.start);
+        res.write_str(":");
+        res.write_num(self.slen);
+        res.write_str(":");
+        res.write_hex_buf(self.bytes.as_ref());
     }
 }
 
 impl<U: crate::internal::BeBytes + num_traits::Zero + PrimInt> TracepointAction<'_, U> {
     /// Write this as a qTfP/qTsP response
-    pub(crate) fn write<T: Target, C: Connection>(
+    pub(crate) fn write<C: Connection>(
         &self,
         tp: Tracepoint,
         addr: U,
         res: &mut ResponseWriter<'_, C>,
-    ) -> Result<(), Error<T::Error, C::Error>> {
-        res.write_str("A")?;
-        res.write_num(tp.0)?;
-        res.write_str(":")?;
-        res.write_num(addr)?;
-        res.write_str(":")?;
+    ) {
+        res.write_str("A");
+        res.write_num(tp.0);
+        res.write_str(":");
+        res.write_num(addr);
+        res.write_str(":");
 
         match self {
             TracepointAction::Registers { mask } => {
-                res.write_str("R")?;
-                res.write_hex_buf(mask)?;
+                res.write_str("R");
+                res.write_hex_buf(mask);
             }
             TracepointAction::Memory {
                 basereg,
                 offset,
                 length,
             } => {
-                res.write_str("M")?;
+                res.write_str("M");
                 match basereg {
                     Some(r) => res.write_num(*r),
                     None => res.write_str("-1"),
-                }?;
-                res.write_str(",")?;
-                res.write_num(*offset)?;
-                res.write_str(",")?;
-                res.write_num(*length)?;
+                };
+                res.write_str(",");
+                res.write_num(*offset);
+                res.write_str(",");
+                res.write_num(*length);
             }
             TracepointAction::Expression { expr } => {
-                res.write_str("X")?;
-                res.write_num(expr.len())?;
-                res.write_str(",")?;
-                res.write_hex_buf(expr)?;
+                res.write_str("X");
+                res.write_num(expr.len());
+                res.write_str(",");
+                res.write_hex_buf(expr);
             }
         }
-        Ok(())
     }
 }
 
 impl ExperimentStatus<'_> {
-    pub(crate) fn write<C: Connection>(
-        &self,
-        res: &mut ResponseWriter<'_, C>,
-    ) -> Result<(), ResponseWriterError<C::Error>> {
+    pub(crate) fn write<C: Connection>(&self, res: &mut ResponseWriter<'_, C>) {
         use crate::target::ext::tracepoints::ExperimentStatus::*;
         if let Running = self {
             return res.write_str("T1");
         }
         // We're stopped for some reason, and may have an explanation for why
-        res.write_str("T0")?;
+        res.write_str("T0");
         match self {
             Running => { /* unreachable */ }
             NotRunning => { /* no information */ }
-            NotRun => res.write_str(";tnotrun:0")?,
+            NotRun => res.write_str(";tnotrun:0"),
             Stop(t) => match t {
                 Some(text) => {
-                    res.write_str(";tstop:")?;
-                    res.write_hex_buf(text)?;
-                    res.write_str(":0")?;
+                    res.write_str(";tstop:");
+                    res.write_hex_buf(text);
+                    res.write_str(":0");
                 }
-                None => res.write_str(";tstop:0")?,
+                None => res.write_str(";tstop:0"),
             },
-            Full => res.write_str(";tfull:0")?,
-            Disconnected => res.write_str(";tdisconnected:0")?,
+            Full => res.write_str(";tfull:0"),
+            Disconnected => res.write_str(";tdisconnected:0"),
             PassCount(tpnum) => {
-                res.write_str(";tpasscount:")?;
-                res.write_num(tpnum.0)?;
+                res.write_str(";tpasscount:");
+                res.write_num(tpnum.0);
             }
             Error(text, tpnum) => {
-                res.write_str(";terror:")?;
-                res.write_hex_buf(text)?;
-                res.write_str(":")?;
-                res.write_num(tpnum.0)?;
+                res.write_str(";terror:");
+                res.write_hex_buf(text);
+                res.write_str(":");
+                res.write_num(tpnum.0);
             }
-            Unknown => res.write_str(";tunknown:0")?,
+            Unknown => res.write_str(";tunknown:0"),
         }
-
-        Ok(())
     }
 }
 
 impl ExperimentExplanation<'_> {
-    pub(crate) fn write<T: Target, C: Connection>(
-        &self,
-        res: &mut ResponseWriter<'_, C>,
-    ) -> Result<(), Error<T::Error, C::Error>> {
+    pub(crate) fn write<C: Connection>(&self, res: &mut ResponseWriter<'_, C>) {
         use ExperimentExplanation::*;
         match self {
             Frames(u) => {
-                res.write_str("tframes:")?;
-                res.write_num(*u)?;
+                res.write_str("tframes:");
+                res.write_num(*u);
             }
             Created(u) => {
-                res.write_str("tcreated:")?;
-                res.write_num(*u)?;
+                res.write_str("tcreated:");
+                res.write_num(*u);
             }
             Size(u) => {
-                res.write_str("tsize:")?;
-                res.write_num(*u)?;
+                res.write_str("tsize:");
+                res.write_num(*u);
             }
             Free(u) => {
-                res.write_str("tfree:")?;
-                res.write_num(*u)?;
+                res.write_str("tfree:");
+                res.write_num(*u);
             }
             Circular(u) => {
-                res.write_str("circular:")?;
-                res.write_num(if *u { 1 } else { 0 })?;
+                res.write_str("circular:");
+                res.write_num(if *u { 1 } else { 0 });
             }
             DisconnectedTracing(dis) => match dis {
-                true => res.write_str("disconn:1")?,
-                false => res.write_str("disconn:0")?,
+                true => res.write_str("disconn:1"),
+                false => res.write_str("disconn:0"),
             },
-            Other(body) => res.write_str(body.as_ref())?,
+            Other(body) => res.write_str(body.as_ref()),
         };
-
-        Ok(())
     }
 }
 
@@ -394,7 +372,6 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 return Ok(HandlerStatus::NeedsOk);
             }
             Tracepoints::qTStatus(_) => {
-                let mut err: Option<Error<T::Error, C::Error>> = None;
                 let mut has_status = false;
                 ops.trace_experiment_status(&mut |status: ExperimentStatus<'_>| {
                     // If the target implementation calls us multiple times,
@@ -403,29 +380,17 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     if has_status {
                         return;
                     }
-                    if let Err(e) = status.write(res) {
-                        err = Some(e.into())
-                    } else {
-                        has_status = true;
-                    }
+                    status.write(res);
+                    has_status = true;
                 })
                 .handle_error()?;
                 if has_status {
                     // Only bother trying to get info if we also have a status
                     ops.trace_experiment_info(&mut |explanation: ExperimentExplanation<'_>| {
-                        if let Err(e) = res
-                            .write_str(";")
-                            .map_err(|e| e.into())
-                            .and_then(|()| explanation.write::<T, C>(res))
-                        {
-                            err = Some(e)
-                        }
+                        res.write_str(";");
+                        explanation.write::<C>(res);
                     })
                     .handle_error()?;
-                }
-
-                if let Some(e) = err {
-                    return Err(e);
                 }
             }
             Tracepoints::qTP(qtp) => {
@@ -435,10 +400,10 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     hit_count,
                     bytes_used,
                 } = ops.tracepoint_status(qtp.tracepoint, addr).handle_error()?;
-                res.write_str("V")?;
-                res.write_num(hit_count)?;
-                res.write_str(":")?;
-                res.write_num(bytes_used)?;
+                res.write_str("V");
+                res.write_num(hit_count);
+                res.write_str(":");
+                res.write_num(bytes_used);
             }
             Tracepoints::QTDP(q) => {
                 match q {
@@ -516,17 +481,14 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             }
             Tracepoints::qTBuffer(buf) => {
                 let qTBuffer { offset, length } = buf;
-                let mut wrote: Result<bool, Error<T::Error, C::Error>> = Ok(false);
+                let mut wrote = false;
                 ops.trace_buffer_request(offset, length, &mut |data| {
-                    if let Err(e) = res.write_hex_buf(data) {
-                        wrote = Err(e.into())
-                    } else {
-                        wrote = Ok(true)
-                    }
+                    res.write_hex_buf(data);
+                    wrote = true;
                 })
                 .handle_error()?;
-                if !wrote? {
-                    res.write_str("l")?;
+                if !wrote {
+                    res.write_str("l");
                 }
             }
             Tracepoints::QTBuffer(conf) => {
@@ -548,30 +510,21 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             Tracepoints::QTFrame(req) => {
                 let parsed_qtframe: Option<FrameRequest<<T::Arch as Arch>::Usize>> = req.0.into();
                 let parsed_req = parsed_qtframe.ok_or(Error::UnexpectedIntegerSize)?;
-                let mut err: Result<_, Error<T::Error, C::Error>> = Ok(());
                 let mut any_results = false;
-                ops.select_frame(parsed_req, &mut |desc| {
-                    let e = (|| -> Result<_, _> {
-                        match desc {
-                            FrameDescription::FrameNumber(n) => {
-                                res.write_str("F")?;
-                                res.write_num(n)?;
-                                any_results = true;
-                            }
-                            FrameDescription::Hit(tdp) => {
-                                res.write_str("T")?;
-                                res.write_num(tdp.0)?;
-                            }
-                        }
-                        Ok(())
-                    })();
-                    if let Err(e) = e {
-                        err = Err(e)
+                ops.select_frame(parsed_req, &mut |desc| match desc {
+                    FrameDescription::FrameNumber(n) => {
+                        res.write_str("F");
+                        res.write_num(n);
+                        any_results = true;
+                    }
+                    FrameDescription::Hit(tdp) => {
+                        res.write_str("T");
+                        res.write_num(tdp.0);
                     }
                 })
                 .handle_error()?;
                 if !any_results {
-                    res.write_str("F-1")?;
+                    res.write_str("F-1");
                 }
             }
             // The GDB protocol for this is very weird: it sends this first
@@ -586,7 +539,6 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 let state = ops.tracepoint_enumerate_state();
                 state.cursor = None;
 
-                let mut err: Option<Error<T::Error, C::Error>> = None;
                 let mut started = None;
                 let step = ops
                     .tracepoint_enumerate_start(None, &mut |ctp| {
@@ -594,15 +546,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         // since the target will just tell us there's
                         // TracepointEnumerateStep::More otherwise.
                         started = Some((ctp.number, ctp.addr));
-                        let e = ctp.write::<T, C>(res);
-                        if let Err(e) = e {
-                            err = Some(e)
-                        }
+                        ctp.write::<C>(res);
                     })
                     .handle_error()?;
-                if let Some(e) = err {
-                    return Err(e);
-                }
                 if let Some((tp, addr)) = started {
                     ops.tracepoint_enumerate_state().cursor =
                         Some(TracepointEnumerateCursor::New { tp, addr });
@@ -611,7 +557,6 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             }
             Tracepoints::qTsP(_) => {
                 let state = ops.tracepoint_enumerate_state();
-                let mut err: Option<Error<T::Error, C::Error>> = None;
                 let step = match state.cursor {
                     None => {
                         // If we don't have a cursor, than the last
@@ -626,10 +571,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         // tracepoint
                         Some(
                             ops.tracepoint_enumerate_start(Some(tp), &mut |ctp| {
-                                let e = ctp.write::<T, C>(res);
-                                if let Err(e) = e {
-                                    err = Some(e)
-                                }
+                                ctp.write::<C>(res);
                             })
                             .handle_error()?,
                         )
@@ -639,10 +581,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         // current tracepoint.
                         Some(
                             ops.tracepoint_enumerate_action(tp, step, &mut |action| {
-                                let e = action.write::<T, C>(tp, addr, res);
-                                if let Err(e) = e {
-                                    err = Some(e)
-                                }
+                                action.write::<C>(tp, addr, res);
                             })
                             .handle_error()?,
                         )
@@ -652,10 +591,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                             Some(
                                 supports_sources
                                     .tracepoint_enumerate_source(tp, step, &mut |src| {
-                                        let e = src.write::<T, C>(res);
-                                        if let Err(e) = e {
-                                            err = Some(e)
-                                        }
+                                        src.write::<C>(res);
                                     })
                                     .handle_error()?,
                             )
@@ -668,9 +604,6 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     }
                 };
 
-                if let Some(e) = err {
-                    return Err(e);
-                }
                 if let Some(step) = step {
                     self.handle_tracepoint_state_machine_step(target, step)?;
                 }

@@ -32,7 +32,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     .map_err(Error::TargetError)?;
                 let data = info.buf.get(..size).ok_or(Error::PacketBufferOverflow)?;
 
-                res.write_hex_buf(data)?;
+                res.write_hex_buf(data);
 
                 HandlerStatus::Handled
             }

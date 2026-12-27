@@ -21,7 +21,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     |i, data| {
                         // Start data with 'b' to indicate binary data
                         if i == 0 {
-                            res.write_str("b")?;
+                            res.write_str("b");
                         }
                         res.write_binary(data)
                     },

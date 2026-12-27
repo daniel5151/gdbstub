@@ -193,7 +193,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 let disconnect_reason = match self.handle_command(&mut res, target, command) {
                     Ok(HandlerStatus::Handled) => None,
                     Ok(HandlerStatus::NeedsOk) => {
-                        res.write_str("OK")?;
+                        res.write_str("OK");
                         None
                     }
                     Ok(HandlerStatus::NoResponse(state)) => return Ok(state),
@@ -202,8 +202,8 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     // HACK: handling this "dummy" error is required as part of
                     // the `TargetResultExt::handle_error()` machinery.
                     Err(InternalError::NonFatalError(code)) => {
-                        res.write_str("E")?;
-                        res.write_num(code)?;
+                        res.write_str("E");
+                        res.write_num(code);
                         None
                     }
                     Err(e) => return Err(e),
@@ -275,12 +275,12 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         // TODO: omit this message if non-stop mode is active
                         {
                             let mut res = ResponseWriter::new(res.as_conn(), target.use_rle());
-                            res.write_str("O")?;
-                            res.write_hex_buf(b"target has not implemented `support_resume()`\n")?;
+                            res.write_str("O");
+                            res.write_hex_buf(b"target has not implemented `support_resume()`\n");
                             res.flush()?;
                         }
 
-                        res.write_str("S05")?;
+                        res.write_str("S05");
                     }
                 }
 
