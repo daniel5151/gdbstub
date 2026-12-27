@@ -284,7 +284,11 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     }
                 }
 
-                info!("Unknown command: {:?}", core::str::from_utf8(cmd));
+                // doesn't end up in the binary if logging is compiled out
+                #[allow(clippy::disallowed_methods)]
+                {
+                    info!("Unknown command: {:?}", core::str::from_utf8(cmd));
+                }
                 Ok(HandlerStatus::Handled)
             }
         }

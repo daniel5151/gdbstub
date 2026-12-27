@@ -17,4 +17,9 @@ disallowed-methods = [
     { path = "slice::rsplitn_mut", reason = "bloats code size. use (or extend) `SplitExt`" },
     { path = "slice::split_inclusive", reason = "bloats code size. use (or extend) `SplitExt`" },
     { path = "slice::split_inclusive_mut", reason = "bloats code size. use (or extend) `SplitExt`" },
+
+    # see `decode_dec` in `src/protocol/common/wasm.rs`
+    { path = "str::from_utf8", reason = "pulls in UTF-8 validation. parse the bytes directly" },
+    { path = "core::str::from_utf8", reason = "pulls in UTF-8 validation. parse the bytes directly" },
+    { path = "str::parse", reason = "requires UTF-8 validation. parse the bytes directly" },
 ]

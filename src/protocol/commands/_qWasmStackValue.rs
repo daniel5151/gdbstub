@@ -1,4 +1,5 @@
 use super::prelude::*;
+use crate::protocol::common::wasm::parse_frame_and_index;
 
 #[derive(Debug)]
 pub struct qWasmStackValue<'a> {
@@ -10,19 +11,7 @@ pub struct qWasmStackValue<'a> {
 impl<'a> ParseCommand<'a> for qWasmStackValue<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
-        let (buf, body_range) = buf.into_raw_buf();
-        let body = buf.get(body_range.start..body_range.end)?;
-
-        let mut parts = body.split_on(b';');
-        let frame = parts.next()?;
-        let frame = str::from_utf8(frame).ok()?.parse::<usize>().ok()?;
-        let index = parts.next()?;
-        let index = str::from_utf8(index).ok()?.parse::<usize>().ok()?;
-        if parts.next().is_some() {
-            // Too many parameters.
-            return None;
-        }
-
+        let (frame, index, buf) = parse_frame_and_index(buf)?;
         Some(qWasmStackValue {
             frame,
             index,
