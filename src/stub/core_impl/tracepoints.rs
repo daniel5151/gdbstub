@@ -107,10 +107,10 @@ impl<'a, U: BeBytes> ExtendTracepoint<'a, U> {
         // unimplemented functionality by reporting the commands malformed
         // instead.
         use crate::protocol::PacketParseError::MalformedCommand;
-        let mut unparsed: Option<&mut [u8]> = Some(actions);
+        let mut unparsed = actions;
         loop {
             match unparsed {
-                Some([b'S', ..]) => {
+                [b'S', ..] => {
                     // TODO: how can gdbstub even implement this? it changes how
                     // future packets should be interpreted, but as a trait we
                     // can't keep a flag around for that (unless we specifically
@@ -126,31 +126,29 @@ impl<'a, U: BeBytes> ExtendTracepoint<'a, U> {
                     // already using 'S' elsewhere for static tracepoints.
                     return Err(Error::TracepointFeatureUnimplemented(b'W'));
                 }
-                Some([b'R', mask @ ..]) => {
-                    let mask_end = mask
-                        .iter()
-                        .enumerate()
-                        .find(|(_i, b)| matches!(b, b'S' | b'R' | b'M' | b'X'));
+                [b'R', rest @ ..] => {
                     // We may or may not have another action after our mask
-                    let mask = if let Some(mask_end) = mask_end {
-                        let (mask_bytes, next) = mask.split_at_mut(mask_end.0);
-                        unparsed = Some(next);
-                        decode_hex_buf(mask_bytes).or(Err(Error::PacketParse(MalformedCommand)))?
-                    } else {
-                        unparsed = None;
-                        decode_hex_buf(mask).or(Err(Error::PacketParse(MalformedCommand)))?
-                    };
+                    let mask_end = rest
+                        .iter()
+                        .position(|b| matches!(b, b'S' | b'R' | b'M' | b'X'))
+                        .unwrap_or(rest.len());
+                    let (mask_bytes, next_bytes) = rest
+                        .split_at_mut_checked(mask_end)
+                        .ok_or(Error::PacketParse(MalformedCommand))?;
+                    let mask =
+                        decode_hex_buf(mask_bytes).or(Err(Error::PacketParse(MalformedCommand)))?;
                     (f)(&TracepointAction::Registers {
                         mask: ManagedSlice::Borrowed(mask),
                     });
+                    unparsed = next_bytes;
                 }
-                Some([b'M', _mem_args @ ..]) => {
+                [b'M', _mem_args @ ..] => {
                     // Unimplemented: even simple actions like
                     // `collect *(int*)0x0` are actually assembled as `X`
                     // bytecode actions
                     return Err(Error::TracepointFeatureUnimplemented(b'M'));
                 }
-                Some([b'X', eval_args @ ..]) => {
+                [b'X', eval_args @ ..] => {
                     let mut len_end = eval_args.splitn_on_mut(2, b',');
                     let (len_bytes, rem) = (
                         len_end.next().ok_or(Error::PacketParse(MalformedCommand))?,
@@ -158,18 +156,19 @@ impl<'a, U: BeBytes> ExtendTracepoint<'a, U> {
                     );
                     let len: usize =
                         decode_hex(len_bytes).or(Err(Error::PacketParse(MalformedCommand)))?;
-                    if rem.len() < len * 2 {
-                        return Err(Error::PacketParse(MalformedCommand));
-                    }
-                    let (expr_bytes, next_bytes) = rem.split_at_mut(len * 2);
+                    // `len` is client-supplied, so `len * 2` can overflow
+                    let (expr_bytes, next_bytes) = len
+                        .checked_mul(2)
+                        .and_then(|hex_len| rem.split_at_mut_checked(hex_len))
+                        .ok_or(Error::PacketParse(MalformedCommand))?;
                     let expr =
                         decode_hex_buf(expr_bytes).or(Err(Error::PacketParse(MalformedCommand)))?;
                     (f)(&TracepointAction::Expression {
                         expr: ManagedSlice::Borrowed(expr),
                     });
-                    unparsed = Some(next_bytes);
+                    unparsed = next_bytes;
                 }
-                Some([]) | None => {
+                [] => {
                     break;
                 }
                 _ => return Err(Error::PacketParse(MalformedCommand)),
