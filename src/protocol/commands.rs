@@ -239,6 +239,11 @@ macro_rules! commands {
     }};
 }
 
+// Packets are matched by prefix, and the first match wins. Always include the
+// trailing delimiter (`:`, `;`, `,`) when a packet has one between its name and
+// arguments: it eliminates a redundant check in `from_packet` and prevents
+// prefix collisions with longer packet names (e.g: LLDB's `vAttachName;` won't
+// be misparsed as a malformed `vAttach;`).
 commands! {
     base use 'a {
         "?" => question_mark::QuestionMark,
@@ -252,13 +257,13 @@ commands! {
         "qAttached" => _qAttached::qAttached,
         "qfThreadInfo" => _qfThreadInfo::qfThreadInfo,
         "qsThreadInfo" => _qsThreadInfo::qsThreadInfo,
-        "qSupported" => _qSupported::qSupported<'a>,
+        "qSupported:" => _qSupported::qSupported<'a>,
         "T" => _t_upcase::T,
-        "vKill" => _vKill::vKill,
+        "vKill;" => _vKill::vKill,
     }
 
     target_xml use 'a {
-        "qXfer:features:read" => _qXfer_features_read::qXferFeaturesRead<'a>,
+        "qXfer:features:read:" => _qXfer_features_read::qXferFeaturesRead<'a>,
     }
 
     resume use 'a {
@@ -291,23 +296,19 @@ commands! {
         // would otherwise be mistaken for a malformed `qC`. See `_qCRC.rs`.
         "qCRC" => _qCRC::qCRC,
         "qC" => _qC::qC,
-        "QDisableRandomization" => _QDisableRandomization::QDisableRandomization,
-        "QEnvironmentHexEncoded" => _QEnvironmentHexEncoded::QEnvironmentHexEncoded<'a>,
+        "QDisableRandomization:" => _QDisableRandomization::QDisableRandomization,
+        "QEnvironmentHexEncoded:" => _QEnvironmentHexEncoded::QEnvironmentHexEncoded<'a>,
         "QEnvironmentReset" => _QEnvironmentReset::QEnvironmentReset,
-        "QEnvironmentUnset" => _QEnvironmentUnset::QEnvironmentUnset<'a>,
-        "QSetWorkingDir" => _QSetWorkingDir::QSetWorkingDir<'a>,
-        "QStartupWithShell" => _QStartupWithShell::QStartupWithShell,
+        "QEnvironmentUnset:" => _QEnvironmentUnset::QEnvironmentUnset<'a>,
+        "QSetWorkingDir:" => _QSetWorkingDir::QSetWorkingDir<'a>,
+        "QStartupWithShell:" => _QStartupWithShell::QStartupWithShell,
         "R" => _r_upcase::R,
-        // NOTE: LLDB has a couple of packets that start with this as well, namely
-        // `vAttachName`, `vAttachWait`, and `vAttachOrWait`. It doesn't seem to send
-        // them to `gdbstub` at the moment, but if it ever does, they'll have to be
-        // listed ahead of this one.
-        "vAttach" => _vAttach::vAttach,
-        "vRun" => _vRun::vRun<'a>,
+        "vAttach;" => _vAttach::vAttach,
+        "vRun;" => _vRun::vRun<'a>,
     }
 
     monitor_cmd use 'a {
-        "qRcmd" => _qRcmd::qRcmd<'a>,
+        "qRcmd," => _qRcmd::qRcmd<'a>,
     }
 
     section_offsets {
@@ -323,40 +324,40 @@ commands! {
     }
 
     memory_map use 'a {
-        "qXfer:memory-map:read" => _qXfer_memory_map::qXferMemoryMapRead<'a>,
+        "qXfer:memory-map:read:" => _qXfer_memory_map::qXferMemoryMapRead<'a>,
     }
 
     flash_operations use 'a {
-        "vFlashErase" => _vFlashErase::vFlashErase<'a>,
-        "vFlashWrite" => _vFlashWrite::vFlashWrite<'a>,
+        "vFlashErase:" => _vFlashErase::vFlashErase<'a>,
+        "vFlashWrite:" => _vFlashWrite::vFlashWrite<'a>,
         "vFlashDone" => _vFlashDone::vFlashDone,
     }
 
     auxv use 'a {
-        "qXfer:auxv:read" => _qXfer_auxv_read::qXferAuxvRead<'a>,
+        "qXfer:auxv:read:" => _qXfer_auxv_read::qXferAuxvRead<'a>,
     }
 
     exec_file use 'a {
-        "qXfer:exec-file:read" => _qXfer_exec_file::qXferExecFileRead<'a>,
+        "qXfer:exec-file:read:" => _qXfer_exec_file::qXferExecFileRead<'a>,
     }
 
     host_io use 'a {
-        "vFile:open" => _vFile_open::vFileOpen<'a>,
-        "vFile:close" => _vFile_close::vFileClose,
-        "vFile:pread" => _vFile_pread::vFilePread<'a>,
-        "vFile:pwrite" => _vFile_pwrite::vFilePwrite<'a>,
-        "vFile:fstat" => _vFile_fstat::vFileFstat,
-        "vFile:unlink" => _vFile_unlink::vFileUnlink<'a>,
-        "vFile:readlink" => _vFile_readlink::vFileReadlink<'a>,
-        "vFile:setfs" => _vFile_setfs::vFileSetfs,
+        "vFile:open:" => _vFile_open::vFileOpen<'a>,
+        "vFile:close:" => _vFile_close::vFileClose,
+        "vFile:pread:" => _vFile_pread::vFilePread<'a>,
+        "vFile:pwrite:" => _vFile_pwrite::vFilePwrite<'a>,
+        "vFile:fstat:" => _vFile_fstat::vFileFstat,
+        "vFile:unlink:" => _vFile_unlink::vFileUnlink<'a>,
+        "vFile:readlink:" => _vFile_readlink::vFileReadlink<'a>,
+        "vFile:setfs:" => _vFile_setfs::vFileSetfs,
     }
 
     catch_syscalls use 'a {
-        "QCatchSyscalls" => _QCatchSyscalls::QCatchSyscalls<'a>,
+        "QCatchSyscalls:" => _QCatchSyscalls::QCatchSyscalls<'a>,
     }
 
     thread_extra_info use 'a {
-        "qThreadExtraInfo" => _qThreadExtraInfo::qThreadExtraInfo<'a>,
+        "qThreadExtraInfo," => _qThreadExtraInfo::qThreadExtraInfo<'a>,
     }
 
     lldb_register_info {
@@ -364,25 +365,25 @@ commands! {
     }
 
     libraries_svr4 use 'a {
-        "qXfer:libraries-svr4:read" => _qXfer_libraries_svr4_read::qXferLibrariesSvr4Read<'a>,
+        "qXfer:libraries-svr4:read:" => _qXfer_libraries_svr4_read::qXferLibrariesSvr4Read<'a>,
     }
 
     libraries use 'a {
-        "qXfer:libraries:read" => _qXfer_libraries_read::qXferLibrariesRead<'a>,
+        "qXfer:libraries:read:" => _qXfer_libraries_read::qXferLibrariesRead<'a>,
     }
 
     tracepoints use 'a {
-        "QTDPsrc" => _QTDPsrc::QTDPsrc<'a>,
-        "QTDP" => _QTDP::QTDP<'a>,
+        "QTDPsrc:" => _QTDPsrc::QTDPsrc<'a>,
+        "QTDP:" => _QTDP::QTDP<'a>,
         "QTinit" => _QTinit::QTinit,
-        "QTBuffer" => _QTBuffer_upcase::QTBuffer,
+        "QTBuffer:" => _QTBuffer_upcase::QTBuffer,
         "QTStart" => _QTStart::QTStart,
         "QTStop" => _QTStop::QTStop,
-        "QTFrame" => _QTFrame::QTFrame<'a>,
+        "QTFrame:" => _QTFrame::QTFrame<'a>,
 
-        "qTBuffer" => _qTBuffer::qTBuffer,
+        "qTBuffer:" => _qTBuffer::qTBuffer,
         "qTStatus" => _qTStatus::qTStatus,
-        "qTP" => _qTP::qTP<'a>,
+        "qTP:" => _qTP::qTP<'a>,
         "qTfP" => _qTfP::qTfP,
         "qTsP" => _qTsP::qTsP,
 
@@ -400,9 +401,9 @@ commands! {
     }
 
     wasm use 'a {
-        "qWasmCallStack" => _qWasmCallStack::qWasmCallStack,
-        "qWasmLocal" => _qWasmLocal::qWasmLocal<'a>,
-        "qWasmGlobal" => _qWasmGlobal::qWasmGlobal<'a>,
-        "qWasmStackValue" => _qWasmStackValue::qWasmStackValue<'a>,
+        "qWasmCallStack:" => _qWasmCallStack::qWasmCallStack,
+        "qWasmLocal:" => _qWasmLocal::qWasmLocal<'a>,
+        "qWasmGlobal:" => _qWasmGlobal::qWasmGlobal<'a>,
+        "qWasmStackValue:" => _qWasmStackValue::qWasmStackValue<'a>,
     }
 }

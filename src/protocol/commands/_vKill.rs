@@ -9,11 +9,7 @@ pub struct vKill {
 impl<'a> ParseCommand<'a> for vKill {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
-        let body = buf.into_body();
-        let pid = match body {
-            [b';', pid @ ..] => Pid::new(decode_hex(pid).ok()?)?,
-            _ => return None,
-        };
+        let pid = Pid::new(decode_hex(buf.into_body()).ok()?)?;
         Some(vKill { pid })
     }
 }

@@ -8,32 +8,20 @@ pub struct QTBuffer(pub TraceBufferConfig);
 impl ParseCommand<'_> for QTBuffer {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'_>) -> Option<Self> {
-        match buf.into_body() {
-            [b':', body @ ..] => {
-                let mut s = body.splitn_on_mut(2, b':');
-                let opt = s.next()?;
-                // Clippy incorrect thinks this as_ref isn't needed, but it is.
-                #[allow(clippy::useless_asref)]
-                match opt.as_ref() {
-                    b"circular" => {
-                        let shape = s.next()?;
-                        Some(QTBuffer(TraceBufferConfig::Shape(match shape {
-                            [b'1'] => Some(BufferShape::Circular),
-                            [b'0'] => Some(BufferShape::Linear),
-                            _ => None,
-                        }?)))
-                    }
-                    b"size" => {
-                        let size = s.next()?;
-                        Some(QTBuffer(TraceBufferConfig::Size(match size {
-                            [b'-', b'1'] => None,
-                            i => Some(decode_hex(i).ok()?),
-                        })))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        let mut s = buf.into_body().splitn_on_mut(2, b':');
+        let opt = s.next()?;
+        let arg = s.next()?;
+        Some(QTBuffer(match opt as &[u8] {
+            b"circular" => TraceBufferConfig::Shape(match arg {
+                [b'1'] => BufferShape::Circular,
+                [b'0'] => BufferShape::Linear,
+                _ => return None,
+            }),
+            b"size" => TraceBufferConfig::Size(match arg {
+                [b'-', b'1'] => None,
+                i => Some(decode_hex(i).ok()?),
+            }),
+            _ => return None,
+        }))
     }
 }

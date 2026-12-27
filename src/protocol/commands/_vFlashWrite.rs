@@ -12,8 +12,7 @@ impl<'a> ParseCommand<'a> for vFlashWrite<'a> {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let body = buf.into_body();
 
-        let mut body = body.splitn_on_mut(3, b':');
-        let _first_colon = body.next()?;
+        let mut body = body.splitn_on_mut(2, b':');
         let addr = decode_hex_buf(body.next()?)
             .ok()
             .filter(|a| !a.is_empty())?;
@@ -31,7 +30,7 @@ mod tests {
         ($bufname:ident, $body:literal) => {
             let mut test = $body.to_vec();
             let mut buf = PacketBuf::new_with_raw_body(&mut test).unwrap();
-            if !buf.strip_prefix(b"vFlashWrite") {
+            if !buf.strip_prefix(b"vFlashWrite:") {
                 panic!("invalid test");
             }
             let $bufname = buf;

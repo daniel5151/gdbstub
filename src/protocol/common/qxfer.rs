@@ -33,11 +33,7 @@ impl<'a, T: ParseAnnex<'a>> ParseCommand<'a> for QXferReadBase<'a, T> {
             buf.split_at_mut(body_range.end - body_range.start)
         };
 
-        if body.is_empty() {
-            return None;
-        }
-
-        let mut body = body.split_on(b':').skip(1);
+        let mut body = body.split_on(b':');
         let annex = T::from_buf(body.next()?)?;
 
         let mut body = body.next()?.split_on(b',');

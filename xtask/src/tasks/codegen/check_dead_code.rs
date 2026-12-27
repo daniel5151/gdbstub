@@ -62,8 +62,9 @@ impl Xtask for CheckDeadCode {
             ..Build::new(&ctx, TARGET)
         }
         .run(&sh)?;
-        // all of the `__dead_code_marker!` strings, e.g: `<qRcmd,from_packet>`
-        let marker = regex::bytes::Regex::new(r"<[A-Za-z0-9_:?!.\-]+,[a-z_]+>")?;
+        // all `__dead_code_marker!` strings, e.g: `<qRcmd,,from_packet>`
+        // (packet names may include a trailing delimiter like `,` or `;`)
+        let marker = regex::bytes::Regex::new(r"<[A-Za-z0-9_:;,?!.\-]+,[a-z_]+>")?;
         let mut markers: BTreeSet<String> = marker
             .find_iter(&fs_err::read(elf)?)
             .map(|marker| String::from_utf8_lossy(marker.as_bytes()).into_owned())
@@ -78,8 +79,8 @@ impl Xtask for CheckDeadCode {
 
         markers.retain(|marker| {
             // either a packet, or an extension
-            let name = marker.trim_start_matches('<').split(',').next();
-            !name.is_some_and(|name| packets.contains(name) || extensions.contains(name))
+            let name = marker.trim_start_matches('<').rsplit_once(',');
+            !name.is_some_and(|(name, _)| packets.contains(name) || extensions.contains(name))
         });
         if !markers.is_empty() {
             let markers = Vec::from_iter(markers).join("\n    ");

@@ -12,9 +12,8 @@ impl<'a> ParseCommand<'a> for vRun<'a> {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let body = buf.into_body();
 
-        let mut body = body.splitn_on_mut(3, b';');
+        let mut body = body.splitn_on_mut(2, b';');
 
-        let _first_semi = body.next()?;
         let filename = match decode_hex_buf(body.next()?).ok()? {
             [] => None,
             s => Some(s as &[u8]),
@@ -36,7 +35,7 @@ mod tests {
         ($bufname:ident, $body:literal) => {
             let mut test = $body.to_vec();
             let mut buf = PacketBuf::new_with_raw_body(&mut test).unwrap();
-            if !buf.strip_prefix(b"vRun") {
+            if !buf.strip_prefix(b"vRun;") {
                 panic!("invalid test");
             }
             let $bufname = buf;

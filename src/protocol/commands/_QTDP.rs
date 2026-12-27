@@ -31,7 +31,7 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let body = buf.into_body();
         match body {
-            [b':', b'-', actions @ ..] => {
+            [b'-', actions @ ..] => {
                 let mut params = actions.splitn_on_mut(4, b':');
                 let number = Tracepoint(decode_hex(params.next()?).ok()?);
                 let addr = decode_hex_buf(params.next()?).ok()?;
@@ -42,7 +42,7 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
                     actions,
                 }))
             }
-            [b':', tracepoint @ ..] => {
+            tracepoint => {
                 // Strip off the trailing '-' that indicates if there will be
                 // more packets after this
                 let (tracepoint, more) = match tracepoint {
@@ -92,7 +92,6 @@ impl<'a> ParseCommand<'a> for QTDP<'a> {
                     unsupported_option,
                 }))
             }
-            _ => None,
         }
     }
 }

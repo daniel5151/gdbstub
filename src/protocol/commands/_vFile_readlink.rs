@@ -14,16 +14,7 @@ impl<'a> ParseCommand<'a> for vFileReadlink<'a> {
         // TODO: rewrite to avoid panic
         let (body, buf) = buf[body_range.start..].split_at_mut(body_range.end - body_range.start);
 
-        if body.is_empty() {
-            return None;
-        }
-
-        match body {
-            [b':', body @ ..] => {
-                let filename = decode_hex_buf(body).ok()?;
-                Some(vFileReadlink { filename, buf })
-            }
-            _ => None,
-        }
+        let filename = decode_hex_buf(body).ok()?;
+        Some(vFileReadlink { filename, buf })
     }
 }

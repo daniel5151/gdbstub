@@ -15,25 +15,16 @@ impl<'a> ParseCommand<'a> for vFilePread<'a> {
         let (buf, body_range) = buf.into_raw_buf();
         let body = buf.get_mut(body_range.start..body_range.end)?;
 
-        if body.is_empty() {
-            return None;
-        }
+        let mut body = body.splitn_on_mut(3, b',');
+        let fd = decode_hex(body.next()?).ok()?;
+        let count = decode_hex(body.next()?).ok()?;
+        let offset = decode_hex(body.next()?).ok()?;
 
-        match body {
-            [b':', body @ ..] => {
-                let mut body = body.splitn_on_mut(3, b',');
-                let fd = decode_hex(body.next()?).ok()?;
-                let count = decode_hex(body.next()?).ok()?;
-                let offset = decode_hex(body.next()?).ok()?;
-
-                Some(vFilePread {
-                    fd,
-                    count,
-                    offset,
-                    buf,
-                })
-            }
-            _ => None,
-        }
+        Some(vFilePread {
+            fd,
+            count,
+            offset,
+            buf,
+        })
     }
 }

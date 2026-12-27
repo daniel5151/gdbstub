@@ -13,10 +13,7 @@ impl<'a> ParseCommand<'a> for qWasmStackValue<'a> {
         let (buf, body_range) = buf.into_raw_buf();
         let body = buf.get(body_range.start..body_range.end)?;
 
-        if body.is_empty() || body[0] != b':' {
-            return None;
-        }
-        let mut parts = body[1..].split_on(b';');
+        let mut parts = body.split_on(b';');
         let frame = parts.next()?;
         let frame = str::from_utf8(frame).ok()?.parse::<usize>().ok()?;
         let index = parts.next()?;

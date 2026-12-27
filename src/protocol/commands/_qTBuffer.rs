@@ -11,15 +11,11 @@ impl<'a> ParseCommand<'a> for qTBuffer {
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let (buf, body_range) = buf.into_raw_buf();
         let body = &buf[body_range];
-        match body {
-            [b':', body @ ..] => {
-                let mut req_opts = body.split_on(b',');
-                let (offset, length) = (req_opts.next()?, req_opts.next()?);
-                let offset = decode_hex(offset).ok()?;
-                let length = decode_hex(length).ok()?;
-                Some(qTBuffer { offset, length })
-            }
-            _ => None,
-        }
+
+        let mut req_opts = body.split_on(b',');
+        let (offset, length) = (req_opts.next()?, req_opts.next()?);
+        let offset = decode_hex(offset).ok()?;
+        let length = decode_hex(length).ok()?;
+        Some(qTBuffer { offset, length })
     }
 }

@@ -9,20 +9,12 @@ pub struct QEnvironmentHexEncoded<'a> {
 impl<'a> ParseCommand<'a> for QEnvironmentHexEncoded<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
-        let body = buf.into_body();
-
-        let (key, value) = match body {
-            [b':', keyval @ ..] => {
-                let keyval = decode_hex_buf(keyval).ok()?;
-                let mut keyval = keyval.splitn_on(2, b'=');
-                let key = keyval.next()?;
-                let value = match keyval.next()? {
-                    [] => None,
-                    s => Some(s),
-                };
-                (key, value)
-            }
-            _ => return None,
+        let keyval = decode_hex_buf(buf.into_body()).ok()?;
+        let mut keyval = keyval.splitn_on(2, b'=');
+        let key = keyval.next()?;
+        let value = match keyval.next()? {
+            [] => None,
+            s => Some(s),
         };
 
         Some(QEnvironmentHexEncoded { key, value })

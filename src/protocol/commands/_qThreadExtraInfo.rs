@@ -15,17 +15,8 @@ impl<'a> ParseCommand<'a> for qThreadExtraInfo<'a> {
         let (buf, body_range) = buf.into_raw_buf();
         let body = buf.get(body_range.start..body_range.end)?;
 
-        if body.is_empty() {
-            return None;
-        }
+        let id = ConcreteThreadId::try_from(ThreadId::try_from(body).ok()?).ok()?;
 
-        match body {
-            [b',', body @ ..] => {
-                let id = ConcreteThreadId::try_from(ThreadId::try_from(body).ok()?).ok()?;
-
-                Some(qThreadExtraInfo { id, buf })
-            }
-            _ => None,
-        }
+        Some(qThreadExtraInfo { id, buf })
     }
 }

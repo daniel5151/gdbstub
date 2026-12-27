@@ -10,15 +10,9 @@ pub struct qTP<'a> {
 impl<'a> ParseCommand<'a> for qTP<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
-        let body = buf.into_body();
-        match body {
-            [b':', body @ ..] => {
-                let mut s = body.split_on_mut(b':');
-                let tracepoint = Tracepoint(decode_hex(s.next()?).ok()?);
-                let addr = decode_hex_buf(s.next()?).ok()?;
-                Some(qTP { tracepoint, addr })
-            }
-            _ => None,
-        }
+        let mut s = buf.into_body().split_on_mut(b':');
+        let tracepoint = Tracepoint(decode_hex(s.next()?).ok()?);
+        let addr = decode_hex_buf(s.next()?).ok()?;
+        Some(qTP { tracepoint, addr })
     }
 }

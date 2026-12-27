@@ -9,13 +9,9 @@ pub struct vAttach {
 impl<'a> ParseCommand<'a> for vAttach {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
-        crate::__dead_code_marker!("vAttach", "from_packet");
+        crate::__dead_code_marker!("vAttach;", "from_packet");
 
-        let body = buf.into_body();
-        let pid = match body {
-            [b';', pid @ ..] => Pid::new(decode_hex(pid).ok()?)?,
-            _ => return None,
-        };
+        let pid = Pid::new(decode_hex(buf.into_body()).ok()?)?;
         Some(vAttach { pid })
     }
 }
