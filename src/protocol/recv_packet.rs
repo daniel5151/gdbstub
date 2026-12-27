@@ -17,6 +17,14 @@ pub struct RecvPacketStateMachine {
     idx: usize,
 }
 
+/// A completely received packet.
+pub struct RecvPacket<'b> {
+    /// The full packet buffer (the received packet occupies `..len`).
+    pub buf: &'b mut [u8],
+    /// Length of the received packet, in bytes.
+    pub len: usize,
+}
+
 impl RecvPacketStateMachine {
     pub fn new() -> Self {
         RecvPacketStateMachine {
@@ -29,10 +37,11 @@ impl RecvPacketStateMachine {
         &mut self,
         packet_buffer: &'b mut ManagedSlice<'_, u8>,
         byte: u8,
-    ) -> Result<Option<&'b mut [u8]>, CapacityError<u8>> {
+    ) -> Result<Option<RecvPacket<'b>>, CapacityError<u8>> {
         let mut buf = ManagedVec::new_with_idx(packet_buffer, self.idx);
         buf.push(byte)?;
         self.idx += 1;
+        let len = self.idx;
 
         match self.state {
             State::Ready => {
@@ -58,7 +67,10 @@ impl RecvPacketStateMachine {
             #[cfg(feature = "trace-pkt")]
             trace!("<-- {}", String::from_utf8_lossy(buf.as_slice()));
 
-            Ok(Some(packet_buffer))
+            Ok(Some(RecvPacket {
+                buf: packet_buffer,
+                len,
+            }))
         } else {
             Ok(None)
         }

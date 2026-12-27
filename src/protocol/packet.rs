@@ -1,4 +1,5 @@
 use crate::protocol::common::hex::decode_hex;
+use crate::protocol::recv_packet::RecvPacket;
 
 /// Packet parse error.
 #[derive(Debug)]
@@ -42,25 +43,18 @@ pub struct PacketBuf<'a> {
 }
 
 impl<'a> PacketBuf<'a> {
-    /// Validate the contents of the raw packet buffer, checking for checksum
-    /// consistency and structural correctness.
-    pub fn new(pkt_buf: &'a mut [u8]) -> Result<PacketBuf<'a>, PacketParseError> {
-        if pkt_buf.is_empty() {
-            return Err(PacketParseError::EmptyBuf);
-        }
+    /// Validate the packet's framing and checksum.
+    pub fn new(packet: RecvPacket<'a>) -> Result<PacketBuf<'a>, PacketParseError> {
+        let RecvPacket { buf, len } = packet;
 
-        // split buffer into body and checksum components
-        let mut parts = pkt_buf[1..].split(|b| *b == b'#');
-
-        let (Some(body), Some(checksum)) = (parts.next(), parts.next()) else {
+        // `RecvPacketStateMachine` already located `#` and the two checksum
+        // bytes, so slice directly by `len` instead of rescanning.
+        let Some([_, body @ .., _, hi, lo]) = buf.get(..len) else {
             return Err(PacketParseError::MissingChecksum);
         };
-        let checksum = checksum
-            .get(..2)
-            .ok_or(PacketParseError::MalformedChecksum)?;
 
         // validate the checksum
-        let checksum = decode_hex(checksum).map_err(|_| PacketParseError::MalformedChecksum)?;
+        let checksum = decode_hex(&[*hi, *lo]).map_err(|_| PacketParseError::MalformedChecksum)?;
         let calculated = body.iter().fold(0u8, |a, x| a.wrapping_add(*x));
         if calculated != checksum {
             return Err(PacketParseError::ChecksumMismatched {
@@ -71,10 +65,7 @@ impl<'a> PacketBuf<'a> {
 
         let body_range = 1..(body.len() + 1); // compensate for the leading '$'
 
-        Ok(PacketBuf {
-            buf: pkt_buf,
-            body_range,
-        })
+        Ok(PacketBuf { buf, body_range })
     }
 
     /// (used for tests) Create a packet buffer from a raw body buffer, skipping
@@ -147,18 +138,18 @@ impl<'a> PacketBuf<'a> {
 }
 
 impl<'a> Packet<'a> {
-    pub fn from_buf(buf: &'a mut [u8]) -> Result<Packet<'a>, PacketParseError> {
+    pub fn new(packet: RecvPacket<'a>) -> Result<Packet<'a>, PacketParseError> {
         // cannot have empty packet
-        if buf.is_empty() {
+        let Some(&header) = packet.buf.first() else {
             return Err(PacketParseError::EmptyBuf);
-        }
+        };
 
-        match buf[0] {
-            b'$' => Ok(Packet::Command(PacketBuf::new(buf)?)),
+        match header {
+            b'$' => Ok(Packet::Command(PacketBuf::new(packet)?)),
             b'+' => Ok(Packet::Ack),
             b'-' => Ok(Packet::Nack),
             0x03 => Ok(Packet::Interrupt),
-            _ => Err(PacketParseError::UnexpectedHeader(buf[0])),
+            _ => Err(PacketParseError::UnexpectedHeader(header)),
         }
     }
 }

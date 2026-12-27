@@ -219,12 +219,12 @@ where
         target: &mut T,
         byte: u8,
     ) -> Result<GdbStubStateMachine<'a, T, C>, GdbStubError<T::Error, C::Error>> {
-        let packet_buffer = match self.i.recv_packet.pump(&mut self.i.packet_buffer, byte)? {
-            Some(buf) => buf,
+        let packet = match self.i.recv_packet.pump(&mut self.i.packet_buffer, byte)? {
+            Some(packet) => packet,
             None => return Ok(self.into()),
         };
 
-        let packet = Packet::from_buf(packet_buffer).map_err(InternalError::PacketParse)?;
+        let packet = Packet::new(packet).map_err(InternalError::PacketParse)?;
         let state = self
             .i
             .inner
@@ -893,12 +893,12 @@ where
         target: &mut T,
         byte: u8,
     ) -> Result<GdbStubStateMachine<'a, T, C>, GdbStubError<T::Error, C::Error>> {
-        let packet_buffer = match self.i.recv_packet.pump(&mut self.i.packet_buffer, byte)? {
-            Some(buf) => buf,
+        let packet = match self.i.recv_packet.pump(&mut self.i.packet_buffer, byte)? {
+            Some(packet) => packet,
             None => return Ok(self.into()),
         };
 
-        let packet = Packet::from_buf(packet_buffer).map_err(InternalError::PacketParse)?;
+        let packet = Packet::new(packet).map_err(InternalError::PacketParse)?;
         let state = self
             .i
             .inner
