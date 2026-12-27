@@ -1,38 +1,42 @@
-use num_traits::CheckedAdd;
-use num_traits::CheckedMul;
 use num_traits::FromPrimitive;
-use num_traits::Zero;
 
 #[derive(Debug)]
 pub enum DecodeHexError {
     NotAscii,
     Empty,
     Overflow,
-    InvalidOutput,
 }
 
 /// Decode a GDB hex string into the specified integer.
 ///
 /// GDB hex strings may include "xx", which represent "missing" data. This
 /// method simply treats "xx" as 0x00.
-pub fn decode_hex<I>(buf: &[u8]) -> Result<I, DecodeHexError>
-where
-    I: FromPrimitive + Zero + CheckedAdd + CheckedMul,
-{
-    use DecodeHexError::*;
+///
+/// _Note:_ values larger than 64 bits are rejected with `Overflow`, even if `I`
+/// is wider (neither GDB nor LLDB supports >64-bit addresses).
+#[inline]
+pub fn decode_hex<I: FromPrimitive>(buf: &[u8]) -> Result<I, DecodeHexError> {
+    I::from_u64(decode_hex_u64(buf)?).ok_or(DecodeHexError::Overflow)
+}
 
-    let radix = I::from_u8(16).ok_or(InvalidOutput)?;
+/// Non-generic core shared across all `decode_hex<I>` instantiations to avoid
+/// monomorphizing the hex parsing loop per integer width.
+#[inline(never)]
+fn decode_hex_u64(buf: &[u8]) -> Result<u64, DecodeHexError> {
+    use DecodeHexError::*;
 
     if buf.is_empty() {
         return Err(Empty);
     }
 
-    let mut result = I::zero();
+    let mut result: u64 = 0;
 
     for &digit in buf {
-        let x = I::from_u8(ascii2byte(digit).ok_or(NotAscii)?).ok_or(InvalidOutput)?;
-        result = result.checked_mul(&radix).ok_or(Overflow)?;
-        result = result.checked_add(&x).ok_or(Overflow)?
+        let x = ascii2byte(digit).ok_or(NotAscii)?;
+        if result >> 60 != 0 {
+            return Err(Overflow);
+        }
+        result = (result << 4) | u64::from(x);
     }
 
     Ok(result)
@@ -44,10 +48,7 @@ where
 pub struct HexString<'a>(pub &'a [u8]);
 
 impl HexString<'_> {
-    pub fn decode<I>(&self) -> Result<I, DecodeHexError>
-    where
-        I: FromPrimitive + Zero + CheckedAdd + CheckedMul,
-    {
+    pub fn decode<I: FromPrimitive>(&self) -> Result<I, DecodeHexError> {
         decode_hex(self.0)
     }
 }
