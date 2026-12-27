@@ -17,8 +17,8 @@ use gdbstub::common::Tid;
 use gdbstub::conn::Connection;
 use gdbstub::stub::GdbStub;
 use gdbstub::stub::GdbStubError;
-use gdbstub::stub::state_machine::GdbStubStateMachine;
-use gdbstub::stub::state_machine::GdbStubStateMachineInner;
+use gdbstub::stub::state_machine::GdbStubState;
+use gdbstub::stub::state_machine::StateToken;
 use gdbstub::stub::state_machine::state;
 use gdbstub::target::ext::base::reverse_exec::ReplayLogPosition;
 use gdbstub::target::ext::breakpoints::WatchKind;
@@ -770,12 +770,12 @@ fn run_stub(socket: UnixStream, target: &mut TestTarget, log: Log) -> Result<Str
     const HUNG_UP: &str = "client hung up";
 
     let socket = Socket::new(socket, log.clone()).map_err(|e| e.to_string())?;
-    let mut gdb = GdbStub::new(socket)
+    let (mut gdb, mut token) = GdbStub::new(socket)
         .run_state_machine(target)
         .map_err(err)?;
     loop {
-        gdb = match gdb {
-            GdbStubStateMachine::Idle(mut gdb) => {
+        token = match gdb.state(token) {
+            GdbStubState::Idle(mut gdb) => {
                 let conn = gdb.borrow_conn();
                 let Ok(byte) = conn.rx.recv() else {
                     return Ok(HUNG_UP.into());
@@ -783,11 +783,11 @@ fn run_stub(socket: UnixStream, target: &mut TestTarget, log: Log) -> Result<Str
                 conn.received(byte);
                 gdb.incoming_data(target, byte).map_err(err)?
             }
-            GdbStubStateMachine::Running(gdb) if std::mem::take(&mut target.interrupted) => gdb
+            GdbStubState::Running(gdb) if std::mem::take(&mut target.interrupted) => gdb
                 .report_stop(target)
                 .signal(Signal::SIGINT)
                 .map_err(err)?,
-            GdbStubStateMachine::Running(mut gdb) => {
+            GdbStubState::Running(mut gdb) => {
                 let conn = gdb.borrow_conn();
                 let res = target.run(|| match conn.rx.try_recv() {
                     Ok(byte) => Some(Some(byte)),
@@ -803,17 +803,15 @@ fn run_stub(socket: UnixStream, target: &mut TestTarget, log: Log) -> Result<Str
                     Ok((tid, stop)) => report_stop(gdb, target, tid, stop).map_err(err)?,
                 }
             }
-            GdbStubStateMachine::CtrlCInterrupt(gdb) => {
+            GdbStubState::CtrlCInterrupt(gdb) => {
                 log_call!(target, "interrupt()");
                 target.interrupted = true;
                 gdb.interrupt_handled()
             }
             // in extended mode, the connection outlives whatever was being
             // debugged, and it's up to us to keep serving it
-            GdbStubStateMachine::Disconnected(gdb) if target.cfg.extended_mode => {
-                gdb.return_to_idle()
-            }
-            GdbStubStateMachine::Disconnected(mut gdb) => {
+            GdbStubState::Disconnected(gdb) if target.cfg.extended_mode => gdb.return_to_idle(),
+            GdbStubState::Disconnected(mut gdb) => {
                 // the debugger still acknowledges the final packet, and fails
                 // if the connection is already closed by then
                 if !target.cfg.no_ack_mode {
@@ -824,20 +822,19 @@ fn run_stub(socket: UnixStream, target: &mut TestTarget, log: Log) -> Result<Str
                 }
                 return Ok(format!("{:?}", gdb.get_reason()));
             }
-        };
+        }
     }
 }
 
-type Gdb<'a> = GdbStubStateMachine<'a, TestTarget, Socket>;
-type GdbRunning<'a> = GdbStubStateMachineInner<'a, state::Running, TestTarget, Socket>;
+type GdbRunning<'sm, 'a> = state::Running<'sm, 'a, TestTarget, Socket>;
 type GdbError = GdbStubError<&'static str, std::io::Error>;
 
-fn report_stop<'a>(
-    mut gdb: GdbRunning<'a>,
+fn report_stop(
+    mut gdb: GdbRunning<'_, '_>,
     target: &mut TestTarget,
     tid: Tid,
     stop: RunStop,
-) -> Result<Gdb<'a>, GdbError> {
+) -> Result<StateToken, GdbError> {
     let is_multi_thread = matches!(target.cfg.threads, Threads::Multi(_));
     let core = target.stop_core(tid);
     let stop = match stop {
@@ -847,7 +844,7 @@ fn report_stop<'a>(
             return match target.cfg.syscall.expect("only reported if it is set") {
                 Syscall::Print(text) => {
                     gdb.console_writer(target).write_raw(text.as_bytes())?;
-                    Ok(gdb.into())
+                    Ok(gdb.no_transition())
                 }
                 Syscall::Library => gdb.report_stop(target).library(tid)?.done(),
                 Syscall::Exec(path) => gdb.report_stop(target).exec(path)?.done(),

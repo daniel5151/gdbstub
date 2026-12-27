@@ -18,6 +18,55 @@ This new behavior obsoletes the `MultiThreadSchedulerLocking` trait, which has b
 
 Previously, `enabled` was `true` when the client asked for ASLR to be _disabled_, and vice versa. It now matches the documentation. If your implementation of `cfg_aslr` worked around this by inverting `enabled`, that workaround needs to be removed.
 
+#### `GdbStubStateMachine` is now driven via `&mut` + `StateToken`
+
+> _Note:_ This only affects code using the low-level `GdbStubStateMachine` API directly. If you use `GdbStub::run_blocking`, you can skip this section.
+
+Previously, every method on `GdbStubStateMachine` consumed `self` by value and returned a new `GdbStubStateMachine`. While this enforced valid state transitions at compile time, LLVM couldn't eliminate the resulting struct moves, causing noticeable binary-size and stack-usage overhead as the state machine was copied around on every incoming byte.
+
+In `0.8`, `GdbStubStateMachine` is a plain struct driven in-place via `&mut self`. Calling `gdb.state(token)` consumes a zero-sized `StateToken` and returns a `GdbStubState` enum with the same variants `GdbStubStateMachine` used to have. Each variant still only exposes the methods valid in that state, mutates the state machine in-place, and hands back the `StateToken` once the transition completes:
+
+```rust
+// ==== 0.7.x ==== //
+
+let mut gdb = gdb.run_state_machine(&mut target)?;
+loop {
+    gdb = match gdb {
+        GdbStubStateMachine::Idle(mut gdb) => {
+            let byte = gdb.borrow_conn().read()?;
+            gdb.incoming_data(&mut target, byte)?
+        }
+        GdbStubStateMachine::CtrlCInterrupt(gdb) => {
+            gdb.interrupt_handled()
+        }
+        // ...
+    }
+}
+
+// ==== 0.8.0 ==== //
+
+let (mut gdb, mut token) = gdb.run_state_machine(&mut target)?;
+loop {
+    token = match gdb.state(token) {
+        GdbStubState::Idle(mut gdb) => {
+            let byte = gdb.borrow_conn().read()?;
+            gdb.incoming_data(&mut target, byte)?
+        }
+        GdbStubState::CtrlCInterrupt(gdb) => {
+            gdb.interrupt_handled()
+        }
+        // ...
+    }
+}
+```
+
+If you were previously storing `Option<GdbStubStateMachine>` so you could `.take()` it from an interrupt handler (or anywhere else with only `&mut` access), store `Option<StateToken>` instead — the `GdbStubStateMachine` itself can now stay put.
+
+A few smaller things to note when migrating:
+
+- `GdbStubStateMachineInner` has been removed; the variants of `GdbStubState` now wrap the per-state borrowed handles directly (e.g: `state::Running<'_, 'a, T, C>` instead of `GdbStubStateMachineInner<'a, state::Running, T, C>`).
+- To reclaim the `StateToken` without performing a transition (where you previously called `.into()` to turn `GdbStubStateMachineInner` back into `GdbStubStateMachine`), call `.no_transition()` (or `.into()`) on the state handle or on `GdbStubState`.
+
 ## `0.6` -> `0.7`
 
 `0.7` is a fairly minimal "cleanup" release, landing a collection of small breaking changes that collectively improve various ergonomic issues in `gdbstub`'s API.

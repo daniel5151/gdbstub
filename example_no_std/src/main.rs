@@ -7,7 +7,7 @@
 use crate::arch::print_str;
 use gdbstub::stub::DisconnectReason;
 use gdbstub::stub::GdbStubBuilder;
-use gdbstub::stub::state_machine::GdbStubStateMachine;
+use gdbstub::stub::state_machine::GdbStubState;
 
 mod arch;
 mod gdb;
@@ -41,24 +41,23 @@ fn rust_main() -> Result<(), i32> {
 
     print_str("Starting GDB session...");
 
-    let mut gdb = gdb.run_state_machine(&mut target).map_err(|_| 1)?;
+    let (mut gdb, mut token) = gdb.run_state_machine(&mut target).map_err(|_| 1)?;
 
     let res = loop {
-        gdb = match gdb {
-            GdbStubStateMachine::Idle(mut gdb) => {
+        let res = match gdb.state(token) {
+            GdbStubState::Idle(mut gdb) => {
                 let byte = gdb.borrow_conn().read().map_err(|_| 1)?;
-                match gdb.incoming_data(&mut target, byte) {
-                    Ok(gdb) => gdb,
-                    Err(e) => break Err(e),
-                }
+                gdb.incoming_data(&mut target, byte)
             }
-            GdbStubStateMachine::Running(gdb) => match gdb.report_stop(&mut target).done_step() {
-                Ok(gdb) => gdb,
-                Err(e) => break Err(e),
-            },
-            GdbStubStateMachine::CtrlCInterrupt(gdb) => gdb.interrupt_handled(),
-            GdbStubStateMachine::Disconnected(gdb) => break Ok(gdb.get_reason()),
-        }
+            GdbStubState::Running(gdb) => gdb.report_stop(&mut target).done_step(),
+            GdbStubState::CtrlCInterrupt(gdb) => Ok(gdb.interrupt_handled()),
+            GdbStubState::Disconnected(gdb) => break Ok(gdb.get_reason()),
+        };
+
+        token = match res {
+            Ok(token) => token,
+            Err(e) => break Err(e),
+        };
     };
 
     match res {

@@ -27,30 +27,28 @@ use managed::ManagedSlice;
 pub mod run_blocking {
     use super::*;
     use crate::conn::ConnectionExt;
-    use crate::stub::state_machine::GdbStubStateMachine;
     use crate::stub::state_machine::StopReasonReporter;
 
     /// Simple interface to a running [`GdbStubStateMachine`], used in
     /// [`BlockingEventLoop::wait_for_stop_reason`].
     ///
     /// [`GdbStubStateMachine`]: state_machine::GdbStubStateMachine
-    pub struct SimpleStub<'a, T: Target, C: Connection> {
-        pub(crate) gdb:
-            state_machine::GdbStubStateMachineInner<'a, state_machine::state::Running, T, C>,
+    pub struct SimpleStub<'sm, 'a, T: Target, C: Connection> {
+        pub(crate) gdb: state_machine::state::Running<'sm, 'a, T, C>,
     }
 
     /// Opaque type representing an event that was occurred in
     /// [`BlockingEventLoop::wait_for_stop_reason`].
     ///
     /// Created via [`SimpleStub`].
-    pub struct Event<'a, T: Target, C: Connection> {
-        pub(crate) gdb: Result<
-            state_machine::GdbStubStateMachine<'a, T, C>,
+    pub struct Event<T: Target, C: Connection> {
+        pub(crate) res: Result<
+            state_machine::StateToken,
             GdbStubError<<T as Target>::Error, <C as Connection>::Error>,
         >,
     }
 
-    impl<'a, T: Target, C: Connection> SimpleStub<'a, T, C> {
+    impl<'sm, 'a, T: Target, C: Connection> SimpleStub<'sm, 'a, T, C> {
         /// Return a mutable reference to the underlying connection.
         pub fn borrow_conn(&mut self) -> &mut C {
             self.gdb.borrow_conn()
@@ -61,14 +59,14 @@ pub mod run_blocking {
             self,
             target: &'t mut T,
             report: impl FnOnce(
-                StopReasonReporter<'a, 't, T, C, false, false>,
+                StopReasonReporter<'sm, 't, T, C, false, false>,
             ) -> Result<
-                GdbStubStateMachine<'a, T, C>,
+                state_machine::StateToken,
                 GdbStubError<<T as Target>::Error, <C as Connection>::Error>,
             >,
-        ) -> Event<'a, T, C> {
+        ) -> Event<T, C> {
             Event {
-                gdb: report(self.gdb.report_stop(target)),
+                res: report(self.gdb.report_stop(target)),
             }
         }
 
@@ -82,9 +80,9 @@ pub mod run_blocking {
         }
 
         /// Pass a byte to the GDB stub.
-        pub fn incoming_data(self, target: &mut T, byte: u8) -> Event<'a, T, C> {
+        pub fn incoming_data(self, target: &mut T, byte: u8) -> Event<T, C> {
             Event {
-                gdb: self.gdb.incoming_data(target, byte),
+                res: self.gdb.incoming_data(target, byte),
             }
         }
     }
@@ -95,6 +93,8 @@ pub mod run_blocking {
     /// Reminder: to use `gdbstub` in a non-blocking manner (e.g: via
     /// async/await, unix polling, from an interrupt handler, etc...) you will
     /// need to interface with the [`GdbStubStateMachine`] API directly.
+    ///
+    /// [`GdbStubStateMachine`]: state_machine::GdbStubStateMachine
     pub trait BlockingEventLoop {
         /// The Target being driven.
         type Target: Target;
@@ -113,11 +113,11 @@ pub mod run_blocking {
         /// periodic polling, etc...
         ///
         /// Events are reported via methods on the provided [`SimpleStub`].
-        fn wait_for_stop_reason<'a>(
+        fn wait_for_stop_reason(
             target: &mut Self::Target,
-            simple_stub: SimpleStub<'a, Self::Target, Self::Connection>,
+            simple_stub: SimpleStub<'_, '_, Self::Target, Self::Connection>,
         ) -> Result<
-            Event<'a, Self::Target, Self::Connection>,
+            Event<Self::Target, Self::Connection>,
             WaitForStopReasonError<
                 <Self::Target as Target>::Error,
                 <Self::Connection as Connection>::Error,
@@ -229,34 +229,34 @@ impl<'a, T: Target, C: Connection> GdbStub<'a, T, C> {
         C: ConnectionExt,
         E: run_blocking::BlockingEventLoop<Target = T, Connection = C>,
     {
-        let mut gdb = self.run_state_machine(target)?;
+        let (mut gdb, mut token) = self.run_state_machine(target)?;
         loop {
-            gdb = match gdb {
-                state_machine::GdbStubStateMachine::Idle(mut gdb) => {
+            token = match gdb.state(token) {
+                state_machine::GdbStubState::Idle(mut gdb) => {
                     // needs more data, so perform a blocking read on the
                     // connection
                     let byte = gdb.borrow_conn().read().map_err(InternalError::conn_read)?;
                     gdb.incoming_data(target, byte)?
                 }
 
-                state_machine::GdbStubStateMachine::Disconnected(gdb) => {
+                state_machine::GdbStubState::Disconnected(gdb) => {
                     // run_blocking keeps things simple, and doesn't expose a
                     // way to re-use the state machine
                     break Ok(gdb.get_reason());
                 }
 
-                state_machine::GdbStubStateMachine::CtrlCInterrupt(gdb) => {
+                state_machine::GdbStubState::CtrlCInterrupt(gdb) => {
                     E::on_interrupt(target).map_err(GdbStubError::from_target_error)?;
                     gdb.interrupt_handled()
                 }
 
-                state_machine::GdbStubStateMachine::Running(gdb) => {
+                state_machine::GdbStubState::Running(gdb) => {
                     use run_blocking::WaitForStopReasonError;
 
                     // block waiting for the target to return a stop reason
                     let res = E::wait_for_stop_reason(target, run_blocking::SimpleStub { gdb });
                     match res {
-                        Ok(run_blocking::Event { gdb }) => gdb?,
+                        Ok(run_blocking::Event { res }) => res?,
                         Err(WaitForStopReasonError::Target(e)) => {
                             break Err(InternalError::TargetError(e).into());
                         }
@@ -271,13 +271,18 @@ impl<'a, T: Target, C: Connection> GdbStub<'a, T, C> {
 
     /// Starts a GDB remote debugging session, converting this instance of
     /// `GdbStub` into a
-    /// [`GdbStubStateMachine`](state_machine::GdbStubStateMachine) that is
-    /// ready to receive data.
+    /// [`GdbStubStateMachine`](state_machine::GdbStubStateMachine) paired with
+    /// its initial [`StateToken`](state_machine::StateToken).
     pub fn run_state_machine(
         mut self,
         target: &mut T,
-    ) -> Result<state_machine::GdbStubStateMachine<'a, T, C>, GdbStubError<T::Error, C::Error>>
-    {
+    ) -> Result<
+        (
+            state_machine::GdbStubStateMachine<'a, T, C>,
+            state_machine::StateToken,
+        ),
+        GdbStubError<T::Error, C::Error>,
+    > {
         // Check if the target hasn't explicitly opted into implicit sw
         // breakpoints
         {
@@ -298,6 +303,6 @@ impl<'a, T: Target, C: Connection> GdbStub<'a, T, C> {
                 .map_err(InternalError::conn_init)?;
         }
 
-        Ok(state_machine::GdbStubStateMachineInner::from_plain_gdbstub(self).into())
+        Ok(state_machine::GdbStubStateMachine::from_plain_gdbstub(self))
     }
 }

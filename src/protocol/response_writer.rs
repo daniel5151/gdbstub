@@ -45,7 +45,7 @@ impl<E> ResponseWriterState<E> {
     }
 }
 
-pub struct ResponseWriterState<E> {
+struct ResponseWriterState<E> {
     // first connection write error encountered, if any
     error: Option<E>,
 
@@ -95,14 +95,6 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
         if rle_enabled {
             state.enable_rle();
         }
-        Self { inner, state }
-    }
-
-    pub fn into_state(self) -> ResponseWriterState<C::Error> {
-        self.state
-    }
-
-    pub fn from_state(inner: &'a mut C, state: ResponseWriterState<C::Error>) -> Self {
         Self { inner, state }
     }
 

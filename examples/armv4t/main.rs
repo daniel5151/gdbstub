@@ -63,11 +63,11 @@ impl run_blocking::BlockingEventLoop for EmuGdbEventLoop {
     type Connection = Box<dyn ConnectionExt<Error = std::io::Error>>;
 
     #[allow(clippy::type_complexity)]
-    fn wait_for_stop_reason<'a>(
+    fn wait_for_stop_reason(
         target: &mut emu::Emu,
-        mut simple_stub: run_blocking::SimpleStub<'a, Self::Target, Self::Connection>,
+        mut simple_stub: run_blocking::SimpleStub<'_, '_, Self::Target, Self::Connection>,
     ) -> Result<
-        run_blocking::Event<'a, Self::Target, Self::Connection>,
+        run_blocking::Event<Self::Target, Self::Connection>,
         run_blocking::WaitForStopReasonError<
             <Self::Target as Target>::Error,
             <Self::Connection as Connection>::Error,

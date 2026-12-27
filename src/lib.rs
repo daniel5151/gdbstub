@@ -188,11 +188,11 @@
 //!     // Invoked immediately after the target's `resume` method has been
 //!     // called. The implementation should block until either the target
 //!     // reports a stop reason, or if new data was sent over the connection.
-//!     fn wait_for_stop_reason<'a>(
+//!     fn wait_for_stop_reason(
 //!         target: &mut MyTarget,
-//!         mut simple_stub: run_blocking::SimpleStub<'a, Self::Target, Self::Connection>,
+//!         mut simple_stub: run_blocking::SimpleStub<'_, '_, Self::Target, Self::Connection>,
 //!     ) -> Result<
-//!         run_blocking::Event<'a, Self::Target, Self::Connection>,
+//!         run_blocking::Event<Self::Target, Self::Connection>,
 //!         run_blocking::WaitForStopReasonError<
 //!             <Self::Target as Target>::Error,
 //!             <Self::Connection as Connection>::Error,
@@ -291,8 +291,8 @@
 //! breakpoint, etc...), as opposed to the `GdbStub::run_blocking` API, which
 //! "pulls" these events in a blocking manner.
 //!
-//! See the [`GdbStubStateMachine`] docs for more details on how to use this
-//! API.
+//! See the [`state_machine`](stub::state_machine) module documentation for a
+//! walkthrough and examples of how to use this API.
 //!
 //! <br>
 //!
