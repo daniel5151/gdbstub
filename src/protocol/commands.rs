@@ -79,6 +79,20 @@ macro_rules! commands {
         }
 
         impl<'a> Command<'a> {
+            // DEVNOTE: LLVM's inlining decision here has an outsized effect on
+            // binary size:
+            //
+            // - Small stubs rely on `from_packet` being inlined; forcing
+            //   `#[inline(never)]` inflates them by 0.6-1.5 KB.
+            // - Stubs enabling most/all extensions rely on `from_packet`
+            //   staying out-of-line; if it shrinks just below LLVM's inlining
+            //   threshold while `handle_command` stays out-of-line, the binary
+            //   can jump by up to ~4 KB.
+            //
+            // If an optimization unexpectedly regresses binary size, check
+            // whether `from_packet` got inlined (e.g: via `cargo bloat`).
+            //
+            // See "The inlining cliff" in `docs/packet_parsing_exploration.md`.
             pub fn from_packet(
                 target: &mut impl Target,
                 mut buf: PacketBuf<'a>

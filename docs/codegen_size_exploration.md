@@ -2,6 +2,8 @@
 
 [trie_exploration.md](trie_exploration.md) and [command_dispatch_exploration.md](command_dispatch_exploration.md) cover packet matching and command dispatch. This doc looks at the rest of the crate: receiving packets, parsing packet arguments, writing responses, and driving the state machine.
 
+> _Note:_ Individual packet parsers now have a dedicated follow-up doc in [packet_parsing_exploration.md](packet_parsing_exploration.md).
+
 **TL;DR:** Most of the remaining binary-size overhead came from two sources: generic helpers monomorphized across dozens of call sites, and repeatedly copying the state machine struct by value.
 
 The optimizations that paid off have been landed and documented alongside the code (and in their respective commits). This doc records the benchmarks and the ideas that _didn't_ pan out:
