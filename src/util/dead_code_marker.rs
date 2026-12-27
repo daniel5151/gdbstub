@@ -25,7 +25,8 @@ pub fn black_box<T>(dummy: T) -> T {
 /// unimplemented protocol extensions.
 ///
 /// e.g: if the target of the `armv4t` example didn't implement the `MonitorCmd`
-/// extension, then `cargo xtask dead-code-elim armv4t qRcmd` should pass.
+/// extension, then `cargo xtask codegen dead-code-elim armv4t qRcmd` should
+/// pass.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __dead_code_marker {

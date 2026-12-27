@@ -2,24 +2,27 @@ use crate::Xtask;
 use crate::XtaskCtx;
 use clap::Parser;
 
+mod dead_code_elim;
 mod dump_asm;
 
-/// Check the binary size and codegen of `example_no_std`
+/// Check what `gdbstub` gets compiled down to
 #[derive(Parser)]
 #[clap(disable_help_subcommand = true)]
-pub struct NoStd {
+pub struct Codegen {
     #[clap(subcommand)]
     command: Subcommand,
 }
 
 #[derive(clap::Subcommand)]
 enum Subcommand {
+    DeadCodeElim(dead_code_elim::DeadCodeElim),
     DumpAsm(dump_asm::DumpAsm),
 }
 
-impl Xtask for NoStd {
+impl Xtask for Codegen {
     fn run(self, ctx: XtaskCtx) -> anyhow::Result<()> {
         match self.command {
+            Subcommand::DeadCodeElim(task) => task.run(ctx),
             Subcommand::DumpAsm(task) => task.run(ctx),
         }
     }

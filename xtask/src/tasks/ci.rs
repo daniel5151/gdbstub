@@ -128,7 +128,7 @@ impl Xtask for Ci {
                     cmd!(sh, "cargo +{STABLE} clippy --manifest-path example_no_std/Cargo.toml"),
                     cmd!(sh, "cargo +{STABLE} test --workspace --features=std"),
                     // fails if there's a panic in example_no_std
-                    cmd!(sh, "cargo +{STABLE} xtask no-std dump-asm"),
+                    cmd!(sh, "cargo +{STABLE} xtask codegen dump-asm"),
                     cmd!(sh, "cargo +{STABLE} doc --workspace --features=std")
                         .env("RUSTDOCFLAGS", "-Dwarnings"),
                 ],
