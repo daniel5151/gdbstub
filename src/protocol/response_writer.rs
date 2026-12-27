@@ -254,6 +254,12 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
     /// Write a number as a big-endian hex string using the most compact
     /// representation possible (i.e: trimming leading zeros).
     pub fn write_num<D: BeBytes + PrimInt>(&mut self, digit: D) -> Result<(), Error<C::Error>> {
+        // fast-path single-byte values (e.g: signals, errno codes) straight to
+        // `write_hex` to avoid monomorphizing the zero-trimming loop for `u8`.
+        if let (1, Some(byte)) = (size_of::<D>(), digit.to_u8()) {
+            return self.write_hex(byte);
+        }
+
         if digit.is_zero() {
             return self.write_hex(0);
         }
