@@ -370,8 +370,8 @@ commands! {
         "QCatchSyscalls:" => _QCatchSyscalls::QCatchSyscalls<'a>,
     }
 
-    thread_extra_info use 'a {
-        "qThreadExtraInfo," => _qThreadExtraInfo::qThreadExtraInfo<'a>,
+    thread_extra_info {
+        "qThreadExtraInfo," => _qThreadExtraInfo::qThreadExtraInfo,
     }
 
     lldb_register_info {

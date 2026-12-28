@@ -22,8 +22,10 @@ use gdbstub::target::ext::base::singlethread::SingleThreadBase;
 use gdbstub::target::ext::base::singlethread::SingleThreadResumeOps;
 use gdbstub::target::ext::thread_extra_info::ThreadExtraInfo;
 use gdbstub::target::ext::thread_extra_info::ThreadExtraInfoOps;
+use gdbstub::target::ext::thread_extra_info::ThreadExtraInfoWriter;
 use gdbstub_arch::arm::reg::ArmCoreRegs;
 use gdbstub_arch::arm::reg::id::ArmCoreRegId;
+use std::fmt::Write;
 
 pub(super) fn get_regs(cpu: &Cpu) -> ArmCoreRegs {
     let get = |r| cpu.reg_get(Mode::User, r);
@@ -144,10 +146,13 @@ impl MultiThreadBase for TestTarget {
 }
 
 impl ThreadExtraInfo for TestTarget {
-    fn thread_extra_info(&self, tid: Tid, buf: &mut [u8]) -> Result<usize, Self::Error> {
-        let info = format!("core-{tid}");
-        buf[..info.len()].copy_from_slice(info.as_bytes());
-        Ok(info.len())
+    fn thread_extra_info(
+        &mut self,
+        tid: Tid,
+        info: &mut ThreadExtraInfoWriter<'_>,
+    ) -> Result<(), Self::Error> {
+        let _ = write!(info, "core-{tid}");
+        Ok(())
     }
 }
 

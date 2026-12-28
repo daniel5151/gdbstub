@@ -266,6 +266,19 @@ impl Session {
         self.run(&cmd)
     }
 
+    /// Connect LLDB to the target as a remote platform rather than a process,
+    /// enabling `platform file` commands against the stub.
+    #[track_caller]
+    pub fn connect_platform(&mut self) -> Reply {
+        self.start_stub();
+        self.run("platform select remote-gdb-server");
+        let path = self.dir.path().join("stub");
+        self.run(&format!(
+            "platform connect unix-connect://{}",
+            path.display()
+        ))
+    }
+
     /// Like [`connect`](Self::connect), but expects the stub to fail with an
     /// error during connection, returning the formatted error string.
     #[track_caller]

@@ -13,6 +13,8 @@ use gdbstub::target::TargetResult;
 use gdbstub::target::ext::base::multithread::MultiThreadBase;
 use gdbstub::target::ext::base::multithread::MultiThreadResume;
 use gdbstub::target::ext::breakpoints::WatchKind;
+use gdbstub::target::ext::thread_extra_info::ThreadExtraInfoWriter;
+use std::fmt::Write;
 
 pub fn cpuid_to_tid(id: CpuId) -> Tid {
     match id {
@@ -281,18 +283,13 @@ fn watchpoint(addr: u32, len: u32, kind: WatchKind) -> Watchpoint {
 }
 
 impl target::ext::thread_extra_info::ThreadExtraInfo for Emu {
-    fn thread_extra_info(&self, tid: Tid, buf: &mut [u8]) -> Result<usize, Self::Error> {
+    fn thread_extra_info(
+        &mut self,
+        tid: Tid,
+        info: &mut ThreadExtraInfoWriter<'_>,
+    ) -> Result<(), Self::Error> {
         let cpu_id = tid_to_cpuid(tid)?;
-        let info = format!("CPU {:?}", cpu_id);
-
-        Ok(copy_to_buf(info.as_bytes(), buf))
+        let _ = write!(info, "CPU {:?}", cpu_id);
+        Ok(())
     }
-}
-
-/// Copy all bytes of `data` to `buf`.
-/// Return the size of data copied.
-pub fn copy_to_buf(data: &[u8], buf: &mut [u8]) -> usize {
-    let len = buf.len().min(data.len());
-    buf[..len].copy_from_slice(&data[..len]);
-    len
 }

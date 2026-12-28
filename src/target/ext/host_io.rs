@@ -2,6 +2,7 @@
 use crate::arch::Arch;
 use crate::target::Target;
 use bitflags::bitflags;
+use core::marker::PhantomData;
 
 /// Host flags for opening files.
 ///
@@ -222,6 +223,50 @@ impl<E> From<std::io::Error> for HostIoError<E> {
 /// See [`HostIoError`] for more details.
 pub type HostIoResult<T, Tgt> = Result<T, HostIoError<<Tgt as Target>::Error>>;
 
+/// Handle for writing a variable-length Host I/O response payload back to the
+/// GDB client.
+///
+/// The payload must be written in a single [`write`](Self::write) call so its
+/// length header can be framed up front.
+pub struct HostIoOutput<'a> {
+    write: &'a mut dyn FnMut(&[u8]),
+}
+
+impl<'a> HostIoOutput<'a> {
+    pub(crate) fn new(write: &'a mut dyn FnMut(&[u8])) -> HostIoOutput<'a> {
+        HostIoOutput { write }
+    }
+
+    /// Write the complete response payload and return a [`HostIoToken`].
+    ///
+    /// Unlike fixed-buffer APIs, `data` may be arbitrarily long (it is streamed
+    /// directly to the connection rather than copied into the packet buffer).
+    ///
+    /// _Note:_ Calling this transmits the response immediately, so call it only
+    /// once the payload is ready and you are returning `Ok(token)` — do not
+    /// return [`HostIoError::Errno`] afterward.
+    pub fn write(self, data: &[u8]) -> HostIoToken<'a> {
+        // DEVNOTE: Nothing prevents a buggy target from calling `output.write`
+        // and then returning `Err(HostIoError::Errno(...))`, which would append
+        // an error reply onto the already-written response in the same packet
+        // (e.g: `F08;/bin/appF-1,05`) and cause GDB to reject it. In practice,
+        // `Ok(output.write(path))` is the last expression in the handler so
+        // this is unlikely to happen accidentally.
+        //
+        // Preventing it statically isn't straightforward: the payload streams
+        // straight to the connection (no buffering, avoiding extra RAM), Rust
+        // lacks linear types to guarantee the token is returned, and silently
+        // ignoring a subsequent `Errno` in the handler would just mask the bug.
+        (self.write)(data);
+        HostIoToken(PhantomData)
+    }
+}
+
+/// Zero-sized proof token returned by [`HostIoOutput::write`], ensuring the
+/// handler writes a response before returning `Ok`.
+#[must_use = "the response has already been written; return this `HostIoToken`"]
+pub struct HostIoToken<'a>(PhantomData<&'a ()>);
+
 /// Target Extension - Perform I/O operations on host
 pub trait HostIo: Target {
     /// Support `open` operation.
@@ -303,23 +348,16 @@ define_ext!(HostIoCloseOps, HostIoClose);
 
 /// Nested Target Extension - Host I/O pread operation.
 pub trait HostIoPread: HostIo {
-    /// Read data from the open file corresponding to `fd`.
+    /// Read up to `buf.len()` bytes from the open file `fd`, starting at
+    /// `offset` bytes from the beginning of the file.
     ///
-    /// Up to `count` bytes will be read from the file, starting at `offset`
-    /// relative to the start of the file.
+    /// `buf` is already sized to at most the byte count requested by the GDB
+    /// client.
     ///
-    /// Return the number of bytes written into `buf` (which may be less than
-    /// `count`).
-    ///
-    /// If `offset` is greater than the length of the underlying data, return
-    /// `Ok(0)`.
-    fn pread(
-        &mut self,
-        fd: u32,
-        count: usize,
-        offset: u64,
-        buf: &mut [u8],
-    ) -> HostIoResult<usize, Self>;
+    /// Return the number of bytes actually read (which may be less than
+    /// `buf.len()`), or [`HostIoError::Errno`] if an error occurred. Return
+    /// `Ok(0)` only when `offset` is at or past the end of the file.
+    fn pread(&mut self, fd: u32, offset: u64, buf: &mut [u8]) -> HostIoResult<usize, Self>;
 }
 
 define_ext!(HostIoPreadOps, HostIoPread);
@@ -363,14 +401,17 @@ define_ext!(HostIoUnlinkOps, HostIoUnlink);
 
 /// Nested Target Extension - Host I/O readlink operation.
 pub trait HostIoReadlink: HostIo {
-    /// Read value of symbolic link `filename` on the target.
+    /// Read the target path of the symbolic link `filename`.
     ///
-    /// Return the number of bytes written into `buf`.
-    ///
-    /// Unlike most other Host IO handlers, if the resolved file path exceeds
-    /// the length of the provided `buf`, the target should NOT return a
-    /// partial response, and MUST return a `Err(HostIoErrno::ENAMETOOLONG)`.
-    fn readlink(&mut self, filename: &[u8], buf: &mut [u8]) -> HostIoResult<usize, Self>;
+    /// Write the complete resolved path via
+    /// [`output.write(...)`](HostIoOutput::write) and return the resulting
+    /// [`HostIoToken`], or return [`HostIoError::Errno`] on failure. Paths may
+    /// be arbitrarily long.
+    fn readlink<'a>(
+        &mut self,
+        filename: &[u8],
+        output: HostIoOutput<'a>,
+    ) -> HostIoResult<HostIoToken<'a>, Self>;
 }
 
 define_ext!(HostIoReadlinkOps, HostIoReadlink);

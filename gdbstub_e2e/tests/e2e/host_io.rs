@@ -104,6 +104,36 @@ fn load_symbols() {
     );
 }
 
+/// GDB always requests full packet-sized reads, so use LLDB here to issue
+/// explicit short reads via `platform file read`.
+///
+/// LLDB silently truncates excess bytes returned by the stub, so verify the
+/// raw packet log directly rather than just command output.
+#[test]
+fn small_reads() {
+    let files = vec![("/data", b"0123456789".to_vec())];
+    let mut s = Session::launch(Client::Lldb, config(files));
+    s.connect_platform();
+    transcript!(
+        s,
+        r#"
+        > log enable gdb-remote packets
+        > platform file open /data
+        File Descriptor = 0
+        > platform file read 0 -o 2 -c 4
+        read packet: $F04;2345#
+        Return = 4
+        Data = "2345"
+        > platform file read 0 -o 8 -c 4
+        read packet: $F02;89#
+        Return = 2
+        > platform file read 0 -o 100 -c 4
+        read packet: $F00;#
+        Return = 0
+        "#
+    );
+}
+
 /// GDB asks what the executable is, and fetches it from the target.
 #[test]
 fn exec_file() {
@@ -135,4 +165,17 @@ fn info_proc_exe() {
         @ readlink(/proc/1/exe)
         "
     );
+}
+
+/// Symlink target paths may exceed the packet buffer size.
+#[test]
+fn info_proc_long_exe() {
+    let path: &str = format!("/{}", "a".repeat(5000)).leak();
+    let mut s = Session::gdb(Config {
+        exec_file: Some(path),
+        ..config(vec![])
+    });
+    cmd!(s, "info proc exe")
+        .prints(&format!("exe = '{path}'"))
+        .calls(&["readlink(/proc/1/exe)"]);
 }

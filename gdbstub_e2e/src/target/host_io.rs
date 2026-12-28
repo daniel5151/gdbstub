@@ -16,6 +16,7 @@ use gdbstub::target::ext::host_io::HostIoOpen;
 use gdbstub::target::ext::host_io::HostIoOpenFlags;
 use gdbstub::target::ext::host_io::HostIoOpenMode;
 use gdbstub::target::ext::host_io::HostIoOpenOps;
+use gdbstub::target::ext::host_io::HostIoOutput;
 use gdbstub::target::ext::host_io::HostIoPread;
 use gdbstub::target::ext::host_io::HostIoPreadOps;
 use gdbstub::target::ext::host_io::HostIoPwrite;
@@ -26,8 +27,10 @@ use gdbstub::target::ext::host_io::HostIoResult;
 use gdbstub::target::ext::host_io::HostIoSetfs;
 use gdbstub::target::ext::host_io::HostIoSetfsOps;
 use gdbstub::target::ext::host_io::HostIoStat;
+use gdbstub::target::ext::host_io::HostIoToken;
 use gdbstub::target::ext::host_io::HostIoUnlink;
 use gdbstub::target::ext::host_io::HostIoUnlinkOps;
+use std::io::Read;
 
 impl TestTarget {
     fn file(&mut self, fd: u32) -> HostIoResult<&mut Vec<u8>, Self> {
@@ -89,18 +92,9 @@ impl HostIoClose for TestTarget {
 }
 
 impl HostIoPread for TestTarget {
-    fn pread(
-        &mut self,
-        fd: u32,
-        count: usize,
-        offset: u64,
-        buf: &mut [u8],
-    ) -> HostIoResult<usize, Self> {
-        let data = self.file(fd)?;
-        let data = data.get(offset as usize..).unwrap_or(&[]);
-        let len = data.len().min(count).min(buf.len());
-        buf[..len].copy_from_slice(&data[..len]);
-        Ok(len)
+    fn pread(&mut self, fd: u32, offset: u64, buf: &mut [u8]) -> HostIoResult<usize, Self> {
+        let mut data = self.file(fd)?.get(offset as usize..).unwrap_or(&[]);
+        Ok(data.read(buf)?)
     }
 }
 
@@ -150,14 +144,15 @@ impl HostIoUnlink for TestTarget {
 }
 
 impl HostIoReadlink for TestTarget {
-    fn readlink(&mut self, filename: &[u8], buf: &mut [u8]) -> HostIoResult<usize, Self> {
+    fn readlink<'a>(
+        &mut self,
+        filename: &[u8],
+        output: HostIoOutput<'a>,
+    ) -> HostIoResult<HostIoToken<'a>, Self> {
         log_call!(self, "readlink({})", text(filename));
         // the only link there is, is the one to the current executable
         match self.cfg.exec_file {
-            Some(path) if filename == b"/proc/1/exe" => {
-                buf[..path.len()].copy_from_slice(path.as_bytes());
-                Ok(path.len())
-            }
+            Some(path) if filename == b"/proc/1/exe" => Ok(output.write(path.as_bytes())),
             _ => Err(HostIoError::Errno(HostIoErrno::ENOENT)),
         }
     }

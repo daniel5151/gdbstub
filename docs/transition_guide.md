@@ -96,6 +96,72 @@ If you were previously generating XML or auxiliary vectors manually, `gdbstub` n
 
 When using an XML builder, choose between `XmlRequest::without_cache` (zero extra RAM; closest to the old behavior, ideal when source data is cheap to iterate) and `XmlRequest::with_cache` (generates once into an `XmlCache` until you call `invalidate()`, ideal when collecting data from the target is expensive).
 
+#### Simplified `HostIoPread`, `HostIoReadlink`, and `ThreadExtraInfo` APIs
+
+> _Note:_ This affects `HostIoPread`, `HostIoReadlink`, and `ThreadExtraInfo`.
+
+`HostIoPread::pread` no longer takes a separate `count` parameter, matching `pwrite`. Previously `buf` exposed the entire packet buffer and implementors had to clamp to `count.min(buf.len())` manually; `gdbstub` now slices `buf` down to `count` before calling `pread`:
+
+```rust
+// ==== 0.7.x ==== //
+
+fn pread(&mut self, fd: u32, count: usize, offset: u64, buf: &mut [u8]) -> HostIoResult<usize, Self> {
+    let file = self.file(fd)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let len = count.min(buf.len());
+    Ok(file.read(&mut buf[..len])?)
+}
+
+// ==== 0.8.0 ==== //
+
+fn pread(&mut self, fd: u32, offset: u64, buf: &mut [u8]) -> HostIoResult<usize, Self> {
+    let file = self.file(fd)?;
+    file.seek(SeekFrom::Start(offset))?;
+    Ok(file.read(buf)?)
+}
+```
+
+`HostIoReadlink` and `ThreadExtraInfo` drop their `&mut [u8]` output buffers altogether (eliminating `copy_to_buf` boilerplate).
+
+`HostIoReadlink::readlink` now takes a `HostIoOutput` handle and streams paths of arbitrary length directly to the connection, so there's no longer any need to check buffer capacity or return `ENAMETOOLONG`:
+
+```rust
+// ==== 0.7.x ==== //
+
+fn readlink(&mut self, filename: &[u8], buf: &mut [u8]) -> HostIoResult<usize, Self> {
+    let path = self.resolve(filename)?;
+    if path.len() > buf.len() {
+        return Err(HostIoError::Errno(HostIoErrno::ENAMETOOLONG));
+    }
+    Ok(copy_to_buf(path, buf))
+}
+
+// ==== 0.8.0 ==== //
+
+fn readlink<'a>(&mut self, filename: &[u8], output: HostIoOutput<'a>) -> HostIoResult<HostIoToken<'a>, Self> {
+    let path = self.resolve(filename)?;
+    Ok(output.write(path))
+}
+```
+
+`ThreadExtraInfo::thread_extra_info` now takes `&mut self` and a `ThreadExtraInfoWriter` (which implements `core::fmt::Write` so you can use `write!` directly, or `.write(&[u8])` to avoid `core::fmt` overhead):
+
+```rust
+// ==== 0.7.x ==== //
+
+fn thread_extra_info(&self, tid: Tid, buf: &mut [u8]) -> Result<usize, Self::Error> {
+    let info = format!("CPU {}", tid);
+    Ok(copy_to_buf(info.as_bytes(), buf))
+}
+
+// ==== 0.8.0 ==== //
+
+fn thread_extra_info(&mut self, tid: Tid, info: &mut ThreadExtraInfoWriter<'_>) -> Result<(), Self::Error> {
+    let _ = write!(info, "CPU {}", tid);
+    Ok(())
+}
+```
+
 ## `0.6` -> `0.7`
 
 `0.7` is a fairly minimal "cleanup" release, landing a collection of small breaking changes that collectively improve various ergonomic issues in `gdbstub`'s API.

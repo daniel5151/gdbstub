@@ -294,6 +294,14 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
         self.write_binary(data);
     }
 
+    /// Write a `vFile` data reply (`F<len>;<binary-data>`).
+    pub fn write_host_io_data(&mut self, data: &[u8]) {
+        self.write_str("F");
+        self.write_num(data.len());
+        self.write_str(";");
+        self.write_binary(data);
+    }
+
     /// Write a number as a big-endian hex string using the most compact
     /// representation possible (i.e: trimming leading zeros).
     pub fn write_num<D: BeBytes + PrimInt>(&mut self, digit: D) {

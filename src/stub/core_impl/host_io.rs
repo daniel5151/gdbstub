@@ -2,6 +2,7 @@ use super::prelude::*;
 use crate::arch::Arch;
 use crate::protocol::commands::ext::HostIo;
 use crate::target::ext::host_io::HostIoError;
+use crate::target::ext::host_io::HostIoOutput;
 use crate::target::ext::host_io::HostIoStat;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
@@ -53,12 +54,13 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             }
             HostIo::vFilePread(cmd) if ops.support_pread().is_some() => {
                 let ops = ops.support_pread().unwrap();
+                // cap `buf` to the byte count requested by the debugger
+                let len = cmd.buf.len().min(cmd.count);
+                let buf = cmd.buf.get_mut(..len).unwrap_or_default();
                 handle_hostio_result! {
-                    if let Ok(ret) = ops.pread(cmd.fd, cmd.count, cmd.offset, cmd.buf) => {
-                        res.write_str("F");
-                        res.write_num(ret);
-                        res.write_str(";");
-                        res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
+                    if let Ok(len) = ops.pread(cmd.fd, cmd.offset, buf) => {
+                        let data = buf.get(..len).ok_or(Error::PacketBufferOverflow)?;
+                        res.write_host_io_data(data);
                     }
                 };
 
@@ -112,13 +114,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             }
             HostIo::vFileReadlink(cmd) if ops.support_readlink().is_some() => {
                 let ops = ops.support_readlink().unwrap();
+                let mut write = |data: &[u8]| res.write_host_io_data(data);
                 handle_hostio_result! {
-                    if let Ok(ret) = ops.readlink(cmd.filename, cmd.buf) => {
-                        res.write_str("F");
-                        res.write_num(ret);
-                        res.write_str(";");
-                        res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
-                    }
+                    if let Ok(_) = ops.readlink(cmd.filename, HostIoOutput::new(&mut write)) => {}
                 };
 
                 HandlerStatus::Handled
