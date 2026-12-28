@@ -164,6 +164,12 @@ pub trait Arch {
     ///
     /// See the [GDB docs](https://sourceware.org/gdb/current/onlinedocs/gdb/Target-Description-Format.html)
     /// for details on the target description XML format.
+    ///
+    /// _Note (LLDB):_ Unlike GDB, LLDB does not fall back to built-in register
+    /// definitions for registers omitted from `target.xml`, so every register
+    /// must be listed explicitly. LLDB also needs to identify the program
+    /// counter: either name it lowercase `pc`, or tag it with `generic="pc"`
+    /// (which GDB safely ignores).
     #[inline(always)]
     fn target_description_xml() -> Option<&'static str> {
         None
