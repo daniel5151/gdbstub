@@ -12,11 +12,17 @@ use gdbstub::arch::lldb::Generic;
 use gdbstub::arch::lldb::Register;
 use gdbstub::common::Endianness;
 use gdbstub::common::Pid;
+use gdbstub::common::xml::XmlCache;
+use gdbstub::common::xml::XmlRequest;
+use gdbstub::common::xml::XmlStorage;
+use gdbstub::common::xml::XmlWriter;
 use gdbstub::outputln;
 use gdbstub::target::TargetError;
 use gdbstub::target::TargetResult;
 use gdbstub::target::ext::auxv::Auxv;
+use gdbstub::target::ext::auxv::AuxvWriter;
 use gdbstub::target::ext::exec_file::ExecFile;
+use gdbstub::target::ext::exec_file::ExecFileWriter;
 use gdbstub::target::ext::flash::Flash;
 use gdbstub::target::ext::host_info::HostInfo;
 use gdbstub::target::ext::host_info::HostInfoResponse;
@@ -37,72 +43,72 @@ use gdbstub_arch::arm::reg::id::ArmCoreRegId;
 
 const TRIPLE: &str = "armv4t-none-eabi";
 
-/// Copy the requested part of `data` into `buf`, returning its length.
-fn read(data: &[u8], offset: u64, length: usize, buf: &mut [u8]) -> usize {
-    let data = data.get(offset as usize..).unwrap_or(&[]);
-    let len = data.len().min(length).min(buf.len());
-    buf[..len].copy_from_slice(&data[..len]);
-    len
+fn write_cached<S: XmlStorage>(
+    xml: &mut XmlRequest<'_>,
+    cache: Option<&mut XmlCache<S>>,
+    write: fn(&mut XmlWriter<'_>),
+) -> Result<(), S::Error> {
+    let Some(cache) = cache else {
+        write(xml.without_cache());
+        return Ok(());
+    };
+    if let Some(mut xml) = xml.with_cache(cache)? {
+        write(xml.as_mut());
+        xml.finish();
+    }
+    Ok(())
 }
 
 impl MemoryMap for TestTarget {
-    fn memory_map_xml(&self, off: u64, len: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
-        let xml = self.cfg.memory_map.unwrap_or_default();
-        Ok(read(xml.as_bytes(), off, len, buf))
+    fn memory_map_xml(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self> {
+        let write = self.cfg.memory_map.ok_or(TargetError::NonFatal)?;
+        write_cached(xml, self.cfg.memory_map_cache.as_mut(), write)?;
+        Ok(())
     }
 }
 
 impl ExecFile for TestTarget {
     fn get_exec_file(
-        &self,
+        &mut self,
         _pid: Option<Pid>,
-        off: u64,
-        len: usize,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self> {
-        let path = self.cfg.exec_file.unwrap_or_default();
-        Ok(read(path.as_bytes(), off, len, buf))
+        path: &mut ExecFileWriter<'_>,
+    ) -> TargetResult<(), Self> {
+        path.write(self.cfg.exec_file.unwrap_or_default().as_bytes());
+        Ok(())
     }
 }
 
 impl Auxv for TestTarget {
-    fn get_auxv(&self, off: u64, len: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
-        Ok(read(
-            self.cfg.auxv.as_deref().unwrap_or_default(),
-            off,
-            len,
-            buf,
-        ))
+    fn get_auxv(&mut self, auxv: &mut AuxvWriter<'_>) -> TargetResult<(), Self> {
+        for &(kind, value) in self.cfg.auxv.unwrap_or_default() {
+            auxv.entry(kind.to_le_bytes(), value.to_le_bytes());
+        }
+        Ok(())
     }
 }
 
 impl Libraries for TestTarget {
-    fn get_libraries(&self, off: u64, len: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
-        let xml = self.cfg.libraries.unwrap_or_default();
-        Ok(read(xml.as_bytes(), off, len, buf))
+    fn get_libraries(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self> {
+        let write = self.cfg.libraries.ok_or(TargetError::NonFatal)?;
+        write_cached(xml, self.cfg.libraries_cache.as_mut(), write)?;
+        Ok(())
     }
 }
 
 impl LibrariesSvr4 for TestTarget {
-    fn get_libraries_svr4(
-        &self,
-        off: u64,
-        len: usize,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self> {
-        let xml = self.cfg.libraries_svr4.unwrap_or_default();
-        Ok(read(xml.as_bytes(), off, len, buf))
+    fn get_libraries_svr4(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self> {
+        let write = self.cfg.libraries_svr4.ok_or(TargetError::NonFatal)?;
+        write(xml.without_cache());
+        Ok(())
     }
 }
 
 impl TargetDescriptionXmlOverride for TestTarget {
     fn target_description_xml(
-        &self,
+        &mut self,
         annex: &[u8],
-        off: u64,
-        len: usize,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self> {
+        out: &mut XmlRequest<'_>,
+    ) -> TargetResult<(), Self> {
         let (_, xml) = self
             .cfg
             .target_xml
@@ -110,7 +116,8 @@ impl TargetDescriptionXmlOverride for TestTarget {
             .flatten()
             .find(|(name, _)| name.as_bytes() == annex)
             .ok_or(TargetError::NonFatal)?;
-        Ok(read(xml.as_bytes(), off, len, buf))
+        out.raw_document(xml);
+        Ok(())
     }
 }
 

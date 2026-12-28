@@ -1,6 +1,7 @@
 use crate::protocol::commands::ParseCommand;
 use crate::protocol::common::split::SplitExt;
 use crate::protocol::packet::PacketBuf;
+use crate::util::window::Window;
 
 /// Parse the `annex` field of a qXfer packet. Used in conjunction with
 /// `QXferBase` to cut keep qXfer packet parsing DRY.
@@ -11,10 +12,8 @@ pub trait ParseAnnex<'a>: Sized {
 #[derive(Debug)]
 pub struct QXferReadBase<'a, T: ParseAnnex<'a>> {
     pub annex: T,
-    pub offset: u64,
-    pub length: usize,
-
-    pub buf: &'a mut [u8],
+    /// Window capturing the requested `(offset, length)` slice of the response.
+    pub window: Window<'a>,
 }
 
 impl<'a, T: ParseAnnex<'a>> ParseCommand<'a> for QXferReadBase<'a, T> {
@@ -35,9 +34,7 @@ impl<'a, T: ParseAnnex<'a>> ParseCommand<'a> for QXferReadBase<'a, T> {
 
         Some(QXferReadBase {
             annex,
-            offset,
-            length,
-            buf,
+            window: Window::new(offset, length, buf),
         })
     }
 }

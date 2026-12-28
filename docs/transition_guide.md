@@ -67,6 +67,35 @@ A few smaller things to note when migrating:
 - `GdbStubStateMachineInner` has been removed; the variants of `GdbStubState` now wrap the per-state borrowed handles directly (e.g: `state::Running<'_, 'a, T, C>` instead of `GdbStubStateMachineInner<'a, state::Running, T, C>`).
 - To reclaim the `StateToken` without performing a transition (where you previously called `.into()` to turn `GdbStubStateMachineInner` back into `GdbStubStateMachine`), call `.no_transition()` (or `.into()`) on the state handle or on `GdbStubState`.
 
+#### `qXfer` extensions now use writer APIs instead of `(offset, length, buf)`
+
+> _Note:_ This affects `MemoryMap`, `Libraries`, `LibrariesSvr4`, `TargetDescriptionXmlOverride`, `ExecFile`, and `Auxv`.
+
+Previously, these extension methods accepted `(offset, length, buf)` and left every target to implement its own offset-slicing boilerplate (a-la `copy_range_to_buf`), as well as hand-formatting XML strings.
+
+In `0.8`, these methods take `&mut self` and a writer handle (`XmlRequest`, `ExecFileWriter`, or `AuxvWriter`). Simply write the entire document/payload each time — `gdbstub` automatically slices out the requested chunk behind the scenes.
+
+If you already have static or pre-built data, pass it directly via `XmlRequest::raw_document`, `ExecFileWriter::write`, or `AuxvWriter::raw`:
+
+```rust
+// ==== 0.7.x ==== //
+
+fn memory_map_xml(&self, offset: u64, length: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
+    Ok(copy_range_to_buf(MEMORY_MAP.as_bytes(), offset, length, buf))
+}
+
+// ==== 0.8.0 ==== //
+
+fn memory_map_xml(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self> {
+    xml.raw_document(MEMORY_MAP);
+    Ok(())
+}
+```
+
+If you were previously generating XML or auxiliary vectors manually, `gdbstub` now provides zero-allocation typed builders: `MemoryMapXml`, `LibrariesXml`, `LibrariesSvr4Xml`, and `AuxvWriter::entry`.
+
+When using an XML builder, choose between `XmlRequest::without_cache` (zero extra RAM; closest to the old behavior, ideal when source data is cheap to iterate) and `XmlRequest::with_cache` (generates once into an `XmlCache` until you call `invalidate()`, ideal when collecting data from the target is expensive).
+
 ## `0.6` -> `0.7`
 
 `0.7` is a fairly minimal "cleanup" release, landing a collection of small breaking changes that collectively improve various ergonomic issues in `gdbstub`'s API.

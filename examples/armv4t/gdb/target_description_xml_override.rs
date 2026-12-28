@@ -1,29 +1,21 @@
-use super::copy_range_to_buf;
 use crate::emu::Emu;
+use gdbstub::common::xml::XmlRequest;
 use gdbstub::target;
 use gdbstub::target::TargetError;
 use gdbstub::target::TargetResult;
 
 impl target::ext::target_description_xml_override::TargetDescriptionXmlOverride for Emu {
     fn target_description_xml(
-        &self,
+        &mut self,
         annex: &[u8],
-        offset: u64,
-        length: usize,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self> {
-        let xml = match annex {
+        xml: &mut XmlRequest<'_>,
+    ) -> TargetResult<(), Self> {
+        xml.raw_document(match annex {
             b"target.xml" => TARGET_XML.trim(),
             b"extra.xml" => EXTRA_XML.trim(),
             _ => return Err(TargetError::NonFatal),
-        };
-
-        Ok(copy_range_to_buf(
-            xml.trim().as_bytes(),
-            offset,
-            length,
-            buf,
-        ))
+        });
+        Ok(())
     }
 }
 

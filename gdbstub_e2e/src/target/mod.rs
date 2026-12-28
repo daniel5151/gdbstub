@@ -24,6 +24,8 @@ use armv4t_machine::Action;
 use armv4t_machine::Machine;
 use gdbstub::common::Signal;
 use gdbstub::common::Tid;
+use gdbstub::common::xml::XmlCache;
+use gdbstub::common::xml::XmlWriter;
 use gdbstub::target::Target;
 use gdbstub::target::ext;
 use gdbstub::target::ext::base::BaseOps;
@@ -110,11 +112,14 @@ pub struct Config {
     pub section_offsets: Option<fn() -> Offsets<u32>>,
     /// Enables `HostIo`, with these files.
     pub files: Option<Vec<(&'static str, Vec<u8>)>>,
-    pub memory_map: Option<&'static str>,
+    pub memory_map: Option<fn(&mut XmlWriter<'_>)>,
+    pub memory_map_cache: Option<XmlCache<Vec<u8>>>,
     pub exec_file: Option<&'static str>,
-    pub auxv: Option<Vec<u8>>,
-    pub libraries: Option<&'static str>,
-    pub libraries_svr4: Option<&'static str>,
+    pub auxv: Option<&'static [(u32, u32)]>,
+    pub libraries: Option<fn(&mut XmlWriter<'_>)>,
+    /// Invalidated by [`Syscall::Library`].
+    pub libraries_cache: Option<XmlCache<[u8; 1024]>>,
+    pub libraries_svr4: Option<fn(&mut XmlWriter<'_>)>,
     /// `(annex, xml)` pairs. Overrides the arch's default description.
     pub target_xml: Option<Vec<(&'static str, &'static str)>>,
     /// Raw trace buffer contents.
@@ -157,9 +162,11 @@ impl Default for Config {
             section_offsets: None,
             files: None,
             memory_map: None,
+            memory_map_cache: None,
             exec_file: None,
             auxv: None,
             libraries: None,
+            libraries_cache: None,
             libraries_svr4: None,
             target_xml: None,
             trace_buffer: vec![],

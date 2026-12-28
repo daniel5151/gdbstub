@@ -155,6 +155,8 @@ pub struct Session {
     /// `None` while the stub thread has it.
     target: Option<TestTarget>,
     stub: Option<JoinHandle<TestTarget>>,
+    /// See [`connect_error`](Self::connect_error).
+    expect_error: bool,
     log: Log,
     /// Everything the debugger prints ends up in here.
     output: File,
@@ -234,6 +236,7 @@ impl Session {
             extended_mode,
             target: Some(TestTarget::new(cfg, log.clone())),
             stub: None,
+            expect_error: false,
             log,
             output,
             dir,
@@ -259,6 +262,31 @@ impl Session {
     /// Connect to the target.
     #[track_caller]
     pub fn connect(&mut self) -> Reply {
+        let cmd = self.start_stub();
+        self.run(&cmd)
+    }
+
+    /// Like [`connect`](Self::connect), but expects the stub to fail with an
+    /// error during connection, returning the formatted error string.
+    #[track_caller]
+    pub fn connect_error(&mut self) -> String {
+        self.expect_error = true;
+        let cmd = self.start_stub();
+        // We don't care how the debugger reacts after the stub disconnects.
+        self.request(Request::Cmd(&cmd));
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            match self.log.end() {
+                Some(Err(e)) => return e,
+                Some(Ok(reason)) => self.fail(&format!("the stub didn't fail: {reason}")),
+                None if Instant::now() > deadline => self.fail("the stub is still running"),
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+    }
+
+    /// Returns the command that connects the debugger to the stub.
+    fn start_stub(&mut self) -> String {
         let mut target = self.target.take().expect("already connected");
         let extended = self.extended_mode;
 
@@ -278,11 +306,11 @@ impl Session {
         }));
 
         let path = path.display();
-        self.run(&match self.client {
+        match self.client {
             Client::Gdb if extended => format!("target extended-remote {path}"),
             Client::Gdb => format!("target remote {path}"),
             Client::Lldb => format!("process connect --plugin gdb-remote unix-connect://{path}"),
-        })
+        }
     }
 
     /// Wait for the stub to finish, and return why it did. e.g: `Kill`.
@@ -501,7 +529,9 @@ impl Session {
 
     #[track_caller]
     fn reply(&mut self, what: impl Display, start: usize, output: String) -> Reply {
-        if let Some(Err(e)) = self.log.end() {
+        if let Some(Err(e)) = self.log.end()
+            && !self.expect_error
+        {
             self.fail(&format!("`{what}` broke the stub: {e}"));
         }
         Reply {
@@ -615,7 +645,9 @@ impl Drop for Session {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
-        if let Some(Err(e)) = self.log.end() {
+        if let Some(Err(e)) = self.log.end()
+            && !self.expect_error
+        {
             self.fail(&format!("the stub failed while exiting: {e}"));
         }
     }
@@ -846,7 +878,12 @@ fn report_stop(
                     gdb.console_writer(target).write_raw(text.as_bytes())?;
                     Ok(gdb.no_transition())
                 }
-                Syscall::Library => gdb.report_stop(target).library(tid)?.done(),
+                Syscall::Library => {
+                    if let Some(cache) = &mut target.cfg.libraries_cache {
+                        cache.invalidate();
+                    }
+                    gdb.report_stop(target).library(tid)?.done()
+                }
                 Syscall::Exec(path) => gdb.report_stop(target).exec(path)?.done(),
                 Syscall::Fork(pid) => gdb.report_stop(target).fork(tid, child(pid))?.done(),
                 Syscall::Vfork(pid) => gdb.report_stop(target).vfork(tid, child(pid))?.done(),

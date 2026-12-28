@@ -53,7 +53,7 @@ pub fn copy_to_buf(data: &[u8], buf: &mut [u8]) -> usize {
 /// Copy a range of `data` (start at `offset` with a size of `length`) to `buf`.
 /// Return the size of data copied. Returns 0 if `offset >= buf.len()`.
 ///
-/// Mainly used by qXfer:_object_:read commands.
+/// Mainly used to read files using the Host I/O extensions.
 pub fn copy_range_to_buf(data: &[u8], offset: u64, length: usize, buf: &mut [u8]) -> usize {
     let offset = offset as usize;
     if offset > data.len() {

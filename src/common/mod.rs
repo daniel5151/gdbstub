@@ -1,6 +1,7 @@
 //! Common types and definitions used across `gdbstub`.
 
 mod signal;
+pub mod xml;
 
 pub use self::signal::Signal;
 use core::num::NonZeroUsize;

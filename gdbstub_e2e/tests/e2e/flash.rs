@@ -1,20 +1,32 @@
 //! Writing to flash memory.
 
+use gdbstub::common::xml::XmlWriter;
+use gdbstub::target::ext::memory_map::MemoryKind;
+use gdbstub::target::ext::memory_map::MemoryMapXml;
+use gdbstub::target::ext::memory_map::MemoryRegion;
 use gdbstub_e2e::*;
 
 /// `.text` ends up in flash, `.data` and the stack in RAM.
-const MEMORY_MAP: &str = r#"<memory-map>
-    <memory type="flash" start="0x0" length="0x10000">
-        <property name="blocksize">0x1000</property>
-    </memory>
-    <memory type="ram" start="0x10000" length="0x100000"/>
-</memory-map>"#;
+fn memory_map(xml: &mut XmlWriter<'_>) {
+    MemoryMapXml::new(xml)
+        .region(MemoryRegion {
+            start: 0,
+            length: 0x10000,
+            kind: MemoryKind::Flash { blocksize: 0x1000 },
+        })
+        .region(MemoryRegion {
+            start: 0x10000,
+            length: 0x100000,
+            kind: MemoryKind::Ram,
+        })
+        .finish();
+}
 
 fn config() -> Config {
     Config {
         guest: true,
         flash: true,
-        memory_map: Some(MEMORY_MAP),
+        memory_map: Some(memory_map),
         ..Default::default()
     }
 }

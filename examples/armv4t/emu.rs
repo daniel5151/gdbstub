@@ -4,6 +4,7 @@ use armv4t_machine::Action;
 use armv4t_machine::Machine;
 use armv4t_machine::Stop;
 use gdbstub::common::Pid;
+use gdbstub::common::xml::XmlCache;
 use gdbstub::target::ext::tracepoints::NewTracepoint;
 use gdbstub::target::ext::tracepoints::SourceTracepoint;
 use gdbstub::target::ext::tracepoints::Tracepoint;
@@ -47,6 +48,8 @@ pub struct Emu {
 
     pub(crate) files: Vec<Option<std::fs::File>>,
 
+    pub(crate) libraries_xml: XmlCache<Vec<u8>>,
+
     pub(crate) tracepoints: BTreeMap<
         Tracepoint,
         (
@@ -75,6 +78,8 @@ impl Emu {
             ctrl_c_interrupt: false,
             fake_exec: None,
             files: Vec::new(),
+
+            libraries_xml: XmlCache::new(Vec::new()),
 
             tracepoints: BTreeMap::new(),
             traceframes: Vec::new(),

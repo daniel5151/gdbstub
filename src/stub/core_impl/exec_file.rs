@@ -1,5 +1,6 @@
 use super::prelude::*;
 use crate::protocol::commands::ext::ExecFile;
+use crate::target::ext::exec_file::ExecFileWriter;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     pub(crate) fn handle_exec_file(
@@ -17,16 +18,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         let handler_status = match command {
             ExecFile::qXferExecFileRead(cmd) => {
-                let ret = ops
-                    .get_exec_file(cmd.annex.pid, cmd.offset, cmd.length, cmd.buf)
-                    .handle_error()?;
-                if ret == 0 {
-                    res.write_str("l");
-                } else {
-                    res.write_str("m");
-                    // TODO: add more specific error variant?
-                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
-                }
+                let mut path = ExecFileWriter { window: cmd.window };
+                ops.get_exec_file(cmd.annex.pid, &mut path).handle_error()?;
+                res.write_window(path.window);
                 HandlerStatus::Handled
             }
         };

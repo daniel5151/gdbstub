@@ -1,4 +1,5 @@
 //! Override the target description XML specified by `Target::Arch`.
+use crate::common::xml::XmlRequest;
 use crate::target::Target;
 use crate::target::TargetResult;
 
@@ -9,7 +10,7 @@ use crate::target::TargetResult;
 /// runtime-configurable target, it's unlikely that you'll need to implement
 /// this extension.
 pub trait TargetDescriptionXmlOverride: Target {
-    /// Read a target's description XML file at the specified `annex`.
+    /// Write a target's description XML file at the specified `annex`.
     ///
     /// The "root" `annex` will always be `b"target.xml"`, though advanced
     /// targets may choose to split `target.xml` into multiple files via the
@@ -21,18 +22,13 @@ pub trait TargetDescriptionXmlOverride: Target {
     /// [target_description_xml](crate::arch::Arch::target_description_xml)
     /// docs for more info.
     ///
-    /// Return the number of bytes written into `buf` (which may be less than
-    /// `length`).
-    ///
-    /// If `offset` is greater than the length of the underlying data, return
-    /// `Ok(0)`.
+    /// Write the full XML file via [`XmlRequest::raw_document`] — `gdbstub`
+    /// handles chunked `qXfer` transfers automatically.
     fn target_description_xml(
-        &self,
+        &mut self,
         annex: &[u8],
-        offset: u64,
-        length: usize,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self>;
+        xml: &mut XmlRequest<'_>,
+    ) -> TargetResult<(), Self>;
 }
 
 define_ext!(

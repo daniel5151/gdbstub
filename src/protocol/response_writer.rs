@@ -2,6 +2,7 @@ use crate::conn::Connection;
 use crate::internal::BeBytes;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::SpecificThreadId;
+use crate::util::window::Window;
 #[cfg(feature = "trace-pkt")]
 use alloc::string::String;
 #[cfg(feature = "trace-pkt")]
@@ -274,6 +275,23 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
                 _ => self.write(b),
             }
         }
+    }
+
+    /// Write a `qXfer` response from a completed [`Window`].
+    // Out-of-line to avoid duplicating response framing across every `qXfer` handler.
+    #[inline(never)]
+    pub fn write_window(&mut self, window: Window<'_>) {
+        self.write_qxfer(window.finish());
+    }
+
+    /// Write a `qXfer` response chunk (`m<data>` if more data remains,
+    /// `l<data>` for the final chunk).
+    pub fn write_qxfer(&mut self, (data, more): (&[u8], bool)) {
+        // Send `l` directly on the final chunk so GDB doesn't have to issue an
+        // extra trailing `qXfer` request just to discover EOF.
+        // (picking between two `&str`s would keep `write_str`'s loop around)
+        self.write(if more { b'm' } else { b'l' });
+        self.write_binary(data);
     }
 
     /// Write a number as a big-endian hex string using the most compact

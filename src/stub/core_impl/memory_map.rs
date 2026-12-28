@@ -1,4 +1,5 @@
 use super::prelude::*;
+use crate::common::xml::XmlRequest;
 use crate::protocol::commands::ext::MemoryMap;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
@@ -17,16 +18,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         let handler_status = match command {
             MemoryMap::qXferMemoryMapRead(cmd) => {
-                let ret = ops
-                    .memory_map_xml(cmd.offset, cmd.length, cmd.buf)
-                    .handle_error()?;
-                if ret == 0 {
-                    res.write_str("l");
-                } else {
-                    res.write_str("m");
-                    // TODO: add more specific error variant?
-                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
-                }
+                let mut xml = XmlRequest::new(cmd.window);
+                ops.memory_map_xml(&mut xml).handle_error()?;
+                res.write_window(xml.into_window());
                 HandlerStatus::Handled
             }
         };

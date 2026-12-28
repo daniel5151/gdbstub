@@ -254,6 +254,8 @@
 //! Arch>::Usize)`, just write `(addr: u32)` directly.
 use crate::arch::Arch;
 use crate::common::IsValidTid;
+use crate::common::xml::XmlCacheTooSmall;
+use core::convert::Infallible;
 
 pub mod ext;
 
@@ -340,6 +342,24 @@ impl<E> From<()> for TargetError<E> {
 impl<E> From<std::io::Error> for TargetError<E> {
     fn from(e: std::io::Error) -> TargetError<E> {
         TargetError::Io(e)
+    }
+}
+
+/// Infallible conversion into [`TargetError`], enabling `?` on infallible
+/// operations (such as [`XmlRequest::with_cache`](crate::common::xml::XmlRequest::with_cache)
+/// backed by a growable buffer like `Vec<u8>`).
+impl<E> From<Infallible> for TargetError<E> {
+    fn from(e: Infallible) -> TargetError<E> {
+        match e {}
+    }
+}
+
+/// Convert an [`XmlCacheTooSmall`] error into a fatal [`TargetError::Fatal`].
+// Only targets using fixed-size `XmlCache` storage need
+// `E: From<XmlCacheTooSmall>`, so don't require it on `Target::Error`.
+impl<E: From<XmlCacheTooSmall>> From<XmlCacheTooSmall> for TargetError<E> {
+    fn from(e: XmlCacheTooSmall) -> TargetError<E> {
+        TargetError::Fatal(e.into())
     }
 }
 

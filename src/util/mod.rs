@@ -4,5 +4,6 @@
 //! libraries, and do not rely on any `gdbstub` specific infrastructure.
 
 pub mod managed_vec;
+pub mod window;
 
 pub(crate) mod dead_code_marker;

@@ -1,11 +1,12 @@
-use super::copy_range_to_buf;
 use crate::emu::Emu;
 use gdbstub::target;
 use gdbstub::target::TargetResult;
+use gdbstub::target::ext::auxv::AuxvWriter;
 
 impl target::ext::auxv::Auxv for Emu {
-    fn get_auxv(&self, offset: u64, length: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
-        let auxv = b"\x00\x00\x00\x00\x00\x00\x00\x00";
-        Ok(copy_range_to_buf(auxv, offset, length, buf))
+    fn get_auxv(&mut self, auxv: &mut AuxvWriter<'_>) -> TargetResult<(), Self> {
+        const AT_NULL: u32 = 0;
+        auxv.entry(AT_NULL.to_le_bytes(), 0_u32.to_le_bytes());
+        Ok(())
     }
 }

@@ -1,7 +1,18 @@
 //! `monitor`, `info`, and the various bits of information a target can offer.
 
+use gdbstub::common::xml::XmlCache;
+use gdbstub::common::xml::XmlWriter;
+use gdbstub::target::ext::libraries::LibrariesSvr4Xml;
+use gdbstub::target::ext::libraries::LibrariesXml;
+use gdbstub::target::ext::libraries::LibraryAddresses;
+use gdbstub::target::ext::libraries::LibrarySvr4;
+use gdbstub::target::ext::memory_map::MemoryKind;
+use gdbstub::target::ext::memory_map::MemoryMapXml;
+use gdbstub::target::ext::memory_map::MemoryRegion;
 use gdbstub::target::ext::section_offsets::Offsets;
 use gdbstub_e2e::*;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 /// What `gdbstub` says it supports, according to GDB.
 #[test]
@@ -53,12 +64,25 @@ fn monitor_unsupported() {
 #[test]
 fn memory_map() {
     let mut s = Session::gdb(Config {
-        memory_map: Some(
-            r#"<memory-map>
-                <memory type="ram" start="0x0" length="0x4000"/>
-                <memory type="rom" start="0x8000" length="0x1000"/>
-            </memory-map>"#,
-        ),
+        memory_map: Some(|xml| {
+            MemoryMapXml::new(xml)
+                .region(MemoryRegion {
+                    start: 0,
+                    length: 0x4000,
+                    kind: MemoryKind::Ram,
+                })
+                .region(MemoryRegion {
+                    start: 0x8000,
+                    length: 0x1000,
+                    kind: MemoryKind::Rom,
+                })
+                .region(MemoryRegion {
+                    start: 0x1_0000,
+                    length: 0x2000,
+                    kind: MemoryKind::Flash { blocksize: 0x400 },
+                })
+                .finish();
+        }),
         ..Default::default()
     });
     transcript!(
@@ -67,16 +91,68 @@ fn memory_map() {
         > info mem
         0x00000000 0x00004000 rw
         0x00008000 0x00009000 ro
+        0x00010000 0x00012000 flash blocksize 0x400
         "
     );
 }
 
+/// Large documents that exceed a single packet are fetched across multiple
+/// `qXfer` chunks.
+#[test]
+fn memory_map_large() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    check_memory_map_large(Config {
+        memory_map: Some(|xml| {
+            COUNT.fetch_add(1, Ordering::Relaxed);
+            large_memory_map(xml);
+        }),
+        ..Default::default()
+    });
+    // generated once per chunk
+    assert_eq!(COUNT.load(Ordering::Relaxed), 3);
+}
+
+/// Same as above, but cached so the document is only generated once.
+#[test]
+fn memory_map_large_cached() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    check_memory_map_large(Config {
+        memory_map: Some(|xml| {
+            COUNT.fetch_add(1, Ordering::Relaxed);
+            large_memory_map(xml);
+        }),
+        memory_map_cache: Some(XmlCache::new(Vec::with_capacity(0x10000))),
+        ..Default::default()
+    });
+    assert_eq!(COUNT.load(Ordering::Relaxed), 1);
+}
+
+fn large_memory_map(xml: &mut XmlWriter<'_>) {
+    let mut map = MemoryMapXml::new(xml);
+    for i in 0..200 {
+        map = map.region(MemoryRegion {
+            start: i * 0x1000,
+            length: 0x800,
+            kind: MemoryKind::Rom,
+        });
+    }
+    map.finish();
+}
+
+fn check_memory_map_large(config: Config) {
+    let mut s = Session::gdb(config);
+    let regions = cmd!(s, "info mem");
+    for i in 0..200 {
+        let start = i * 0x1000;
+        regions.prints(&format!("{start:#010x} {:#010x} ro", start + 0x800));
+    }
+}
+
 #[test]
 fn auxv() {
-    // AT_PAGESZ, AT_ENTRY, AT_NULL
-    let auxv = [6u32, 0x1000, 9, 0x1234_5678, 0, 0];
     let mut s = Session::gdb(Config {
-        auxv: Some(auxv.iter().flat_map(|v| v.to_le_bytes()).collect()),
+        // AT_PAGESZ, AT_ENTRY, AT_NULL
+        auxv: Some(&[(6, 0x1000), (9, 0x1234_5678), (0, 0)]),
         ..Default::default()
     });
     transcript!(
@@ -103,7 +179,7 @@ fn shared_libraries(osabi: &str, cfg: Config) {
         "
         > info sharedlibrary
         /lib/libfoo.so
-        /lib/libbar.so
+        /lib/lib<b&r>.so
         "
     );
 }
@@ -114,15 +190,90 @@ fn libraries() {
         "none",
         Config {
             guest: true,
-            libraries: Some(
-                r#"<library-list>
-                    <library name="/lib/libfoo.so"><segment address="0x40000"/></library>
-                    <library name="/lib/libbar.so"><segment address="0x50000"/></library>
-                </library-list>"#,
-            ),
+            libraries: Some(|xml| {
+                LibrariesXml::new(xml)
+                    .library("/lib/libfoo.so", LibraryAddresses::Segments(&[0x40000]))
+                    .library("/lib/lib<b&r>.so", LibraryAddresses::Segments(&[0x50000]))
+                    .finish();
+            }),
             ..Default::default()
         },
     );
+}
+
+/// GDB re-queries the library list on each command, but the cache avoids
+/// regenerating it until invalidated.
+#[test]
+fn libraries_cached() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let mut s = Session::launch(
+        Client::Gdb,
+        Config {
+            guest: true,
+            syscall: Some(Syscall::Library),
+            libraries: Some(|xml| {
+                let count = COUNT.fetch_add(1, Ordering::Relaxed);
+                LibrariesXml::new(xml)
+                    .library(
+                        &format!("/lib/lib{count}.so"),
+                        LibraryAddresses::Segments(&[0x40000]),
+                    )
+                    .finish();
+            }),
+            libraries_cache: Some(XmlCache::new([0; 1024])),
+            ..Default::default()
+        },
+    );
+    cmd!(s, "set osabi none");
+    s.connect();
+    transcript!(
+        s,
+        "
+        > info sharedlibrary
+        /lib/lib0.so
+        > stepi
+        > info sharedlibrary
+        /lib/lib0.so
+        > set stop-on-solib-events 1
+        > continue
+        Stopped due to shared library event
+        > info sharedlibrary
+        /lib/lib1.so
+        > info sharedlibrary
+        /lib/lib1.so
+        "
+    );
+    assert_eq!(COUNT.load(Ordering::Relaxed), 2);
+}
+
+/// Overflowing a fixed-size `XmlCache` fails the session rather than silently
+/// letting GDB continue without the library list.
+#[test]
+fn libraries_cache_too_small() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let mut s = Session::launch(
+        Client::Gdb,
+        Config {
+            guest: true,
+            libraries: Some(|xml| {
+                COUNT.fetch_add(1, Ordering::Relaxed);
+                let mut list = LibrariesXml::new(xml);
+                for i in 0..20 {
+                    list = list.library(
+                        &format!("/lib/lib{i}.so"),
+                        LibraryAddresses::Segments(&[0x40000]),
+                    );
+                }
+                list.finish();
+            }),
+            libraries_cache: Some(XmlCache::new([0; 1024])),
+            ..Default::default()
+        },
+    );
+    cmd!(s, "set osabi none");
+    let error = s.connect_error();
+    assert!(error.contains("`XmlCache` is too small"), "{error}");
+    assert_eq!(COUNT.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -130,12 +281,24 @@ fn libraries_svr4() {
     shared_libraries(
         "GNU/Linux",
         Config {
-            libraries_svr4: Some(
-                r#"<library-list-svr4 version="1.0">
-                    <library name="/lib/libfoo.so" lm="0x100" l_addr="0x40000" l_ld="0x200" lmid="0x0"/>
-                    <library name="/lib/libbar.so" lm="0x300" l_addr="0x50000" l_ld="0x400" lmid="0x0"/>
-                </library-list-svr4>"#,
-            ),
+            libraries_svr4: Some(|xml| {
+                LibrariesSvr4Xml::new(xml, None)
+                    .library(LibrarySvr4 {
+                        name: "/lib/libfoo.so",
+                        lm: 0x100,
+                        l_addr: 0x40000,
+                        l_ld: 0x200,
+                        lmid: 0,
+                    })
+                    .library(LibrarySvr4 {
+                        name: "/lib/lib<b&r>.so",
+                        lm: 0x300,
+                        l_addr: 0x50000,
+                        l_ld: 0x400,
+                        lmid: 0,
+                    })
+                    .finish();
+            }),
             ..Default::default()
         },
     );

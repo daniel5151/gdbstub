@@ -1,5 +1,6 @@
 use super::prelude::*;
 use crate::protocol::commands::ext::Auxv;
+use crate::target::ext::auxv::AuxvWriter;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     pub(crate) fn handle_auxv(
@@ -17,16 +18,9 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
 
         let handler_status = match command {
             Auxv::qXferAuxvRead(cmd) => {
-                let ret = ops
-                    .get_auxv(cmd.offset, cmd.length, cmd.buf)
-                    .handle_error()?;
-                if ret == 0 {
-                    res.write_str("l");
-                } else {
-                    res.write_str("m");
-                    // TODO: add more specific error variant?
-                    res.write_binary(cmd.buf.get(..ret).ok_or(Error::PacketBufferOverflow)?);
-                }
+                let mut auxv = AuxvWriter { window: cmd.window };
+                ops.get_auxv(&mut auxv).handle_error()?;
+                res.write_window(auxv.window);
                 HandlerStatus::Handled
             }
         };
