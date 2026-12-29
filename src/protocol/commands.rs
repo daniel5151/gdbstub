@@ -1,5 +1,7 @@
 use crate::protocol::packet::PacketBuf;
 use crate::target::Target;
+use crate::target::TargetDescriptionXml;
+use crate::target::has_lldb_register_info;
 use pastey::paste;
 
 /// Common imports used by >50% of all packet parsers.
@@ -120,11 +122,7 @@ macro_rules! commands {
                     }
 
                     fn support_target_xml(&mut self) -> Option<()> {
-                        use crate::arch::Arch;
-                        if self.use_target_description_xml()
-                            && (T::Arch::target_description_xml().is_some()
-                                || self.support_target_description_xml_override().is_some())
-                        {
+                        if self.use_target_description_xml() != TargetDescriptionXml::Disabled {
                             Some(())
                         } else {
                             None
@@ -132,11 +130,7 @@ macro_rules! commands {
                     }
 
                     fn support_lldb_register_info(&mut self) -> Option<()> {
-                        use crate::arch::Arch;
-                        if self.use_lldb_register_info()
-                            && (T::Arch::lldb_register_info(usize::MAX).is_some()
-                                || self.support_lldb_register_info_override().is_some())
-                        {
+                        if has_lldb_register_info(self) {
                             Some(())
                         } else {
                             None
@@ -148,11 +142,7 @@ macro_rules! commands {
                     }
 
                     fn support_single_register_access(&mut self) -> Option<()> {
-                        use crate::target::ext::base::BaseOps;
-                        match self.base_ops() {
-                            BaseOps::SingleThread(ops) => ops.support_single_register_access().map(drop),
-                            BaseOps::MultiThread(ops) => ops.support_single_register_access().map(drop),
-                        }
+                        self.base_ops().single_register_access().map(drop)
                     }
 
                     fn support_reverse_step(&mut self) -> Option<()> {
@@ -262,7 +252,7 @@ commands! {
     base use 'a {
         "?" => question_mark::QuestionMark,
         "D" => _d_upcase::D,
-        "g" => _g::g,
+        "g" => _g::g<'a>,
         "G" => _g_upcase::G<'a>,
         "H" => _h_upcase::H,
         "k" => _k::k,

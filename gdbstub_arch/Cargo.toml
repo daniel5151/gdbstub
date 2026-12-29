@@ -13,9 +13,10 @@ keywords = ["gdb", "emulation", "no_std", "debugging"]
 categories = ["development-tools::debugging", "embedded", "emulators", "no-std"]
 
 [dependencies]
-gdbstub.workspace = true
+gdbstub = { workspace = true, features = ["macros"] }
 
-num-traits.workspace = true
+[dev-dependencies]
+gdbstub = { workspace = true, features = ["alloc"] }
 
 [lints]
 workspace = true

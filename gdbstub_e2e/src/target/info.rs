@@ -5,11 +5,6 @@ use super::TestTarget;
 use super::log_call;
 use super::text;
 use armv4t_emu::Memory;
-use gdbstub::arch::RegId;
-use gdbstub::arch::lldb::Encoding;
-use gdbstub::arch::lldb::Format;
-use gdbstub::arch::lldb::Generic;
-use gdbstub::arch::lldb::Register;
 use gdbstub::common::Endianness;
 use gdbstub::common::Pid;
 use gdbstub::common::xml::XmlCache;
@@ -28,9 +23,6 @@ use gdbstub::target::ext::host_info::HostInfo;
 use gdbstub::target::ext::host_info::HostInfoResponse;
 use gdbstub::target::ext::libraries::Libraries;
 use gdbstub::target::ext::libraries::LibrariesSvr4;
-use gdbstub::target::ext::lldb_register_info_override::Callback;
-use gdbstub::target::ext::lldb_register_info_override::CallbackToken;
-use gdbstub::target::ext::lldb_register_info_override::LldbRegisterInfoOverride;
 use gdbstub::target::ext::memory_map::MemoryMap;
 use gdbstub::target::ext::monitor_cmd::ConsoleOutput;
 use gdbstub::target::ext::monitor_cmd::MonitorCmd;
@@ -38,8 +30,6 @@ use gdbstub::target::ext::process_info::ProcessInfo;
 use gdbstub::target::ext::process_info::ProcessInfoResponse;
 use gdbstub::target::ext::section_offsets::Offsets;
 use gdbstub::target::ext::section_offsets::SectionOffsets;
-use gdbstub::target::ext::target_description_xml_override::TargetDescriptionXmlOverride;
-use gdbstub_arch::arm::reg::id::ArmCoreRegId;
 
 const TRIPLE: &str = "armv4t-none-eabi";
 
@@ -103,74 +93,9 @@ impl LibrariesSvr4 for TestTarget {
     }
 }
 
-impl TargetDescriptionXmlOverride for TestTarget {
-    fn target_description_xml(
-        &mut self,
-        annex: &[u8],
-        out: &mut XmlRequest<'_>,
-    ) -> TargetResult<(), Self> {
-        let (_, xml) = self
-            .cfg
-            .target_xml
-            .iter()
-            .flatten()
-            .find(|(name, _)| name.as_bytes() == annex)
-            .ok_or(TargetError::NonFatal)?;
-        out.raw_document(xml);
-        Ok(())
-    }
-}
-
 impl SectionOffsets for TestTarget {
     fn get_section_offsets(&mut self) -> Result<Offsets<u32>, Self::Error> {
         self.cfg.section_offsets.map(|f| f()).ok_or("no offsets")
-    }
-}
-
-impl LldbRegisterInfoOverride for TestTarget {
-    fn lldb_register_info<'a>(
-        &mut self,
-        reg_id: usize,
-        reg_info: Callback<'a>,
-    ) -> Result<CallbackToken<'a>, Self::Error> {
-        let Some((id, _)) = ArmCoreRegId::from_raw_id(reg_id) else {
-            return Ok(reg_info.done());
-        };
-        let (name, generic) = match id {
-            ArmCoreRegId::Sp => ("sp".into(), Some(Generic::Sp)),
-            ArmCoreRegId::Lr => ("lr".into(), Some(Generic::Ra)),
-            ArmCoreRegId::Pc => ("pc".into(), Some(Generic::Pc)),
-            ArmCoreRegId::Cpsr => ("cpsr".into(), Some(Generic::Flags)),
-            ArmCoreRegId::Fpr(i) => (format!("f{i}"), None),
-            ArmCoreRegId::Fps => ("fps".into(), None),
-            _ => (format!("r{reg_id}"), None),
-        };
-        // these have to match the layout of the `g` packet, where each of the
-        // (legacy) FPA registers takes up 12 bytes
-        let is_fpa = |id| matches!(id, 16..=23);
-        let size = |id| if is_fpa(id) { 12 } else { 4 };
-        Ok(reg_info.write(Register {
-            name: &name,
-            alt_name: None,
-            bitsize: size(reg_id) * 8,
-            offset: (0..reg_id).map(size).sum(),
-            encoding: if is_fpa(reg_id) {
-                Encoding::Vector
-            } else {
-                Encoding::Uint
-            },
-            format: if is_fpa(reg_id) {
-                Format::VectorUInt8
-            } else {
-                Format::Hex
-            },
-            set: "Registers",
-            gcc: None,
-            dwarf: Some(reg_id),
-            generic,
-            container_regs: None,
-            invalidate_regs: None,
-        }))
     }
 }
 

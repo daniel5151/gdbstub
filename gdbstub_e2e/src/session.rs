@@ -5,6 +5,7 @@ use crate::log::CALLS;
 use crate::log::Event;
 use crate::log::Log;
 use crate::log::log_call;
+use crate::registers::Registers;
 use crate::target::Config;
 use crate::target::RunStop;
 use crate::target::Syscall;
@@ -12,6 +13,7 @@ use crate::target::TestTarget;
 use crate::target::Threads;
 use armv4t_machine::Stop;
 use armv4t_machine::WatchKind as MachineWatchKind;
+use gdbstub::arch::Arch;
 use gdbstub::common::Signal;
 use gdbstub::common::Tid;
 use gdbstub::conn::Connection;
@@ -141,6 +143,18 @@ pub enum Client {
     Lldb,
 }
 
+/// A stub runner that a debugger session can connect to.
+pub(crate) trait Stub: Send {
+    /// Run the stub until the debugger disconnects.
+    fn run(&mut self, socket: UnixStream, log: Log) -> Result<String, String>;
+}
+
+impl Stub for TestTarget {
+    fn run(&mut self, socket: UnixStream, log: Log) -> Result<String, String> {
+        run_stub(socket, self, log)
+    }
+}
+
 /// A running debugger, along with the stub it's connected to.
 ///
 /// All methods panic if something unexpected happens, and will include a log of
@@ -153,8 +167,8 @@ pub struct Session {
     ctl: BufReader<UnixStream>,
     extended_mode: bool,
     /// `None` while the stub thread has it.
-    target: Option<TestTarget>,
-    stub: Option<JoinHandle<TestTarget>>,
+    target: Option<Box<dyn Stub>>,
+    stub: Option<JoinHandle<Box<dyn Stub>>>,
     /// See [`connect_error`](Self::connect_error).
     expect_error: bool,
     log: Log,
@@ -185,6 +199,34 @@ impl Session {
     #[track_caller]
     pub fn launch(client: Client, cfg: Config) -> Session {
         let symbols = (cfg.guest && cfg.symbols).then(env::guest);
+        let extended_mode = cfg.extended_mode;
+        let mut session = Session::launch_with(client, Some("armv4t"), |log| {
+            Box::new(TestTarget::new(cfg, log))
+        });
+        session.extended_mode = extended_mode;
+        if let Some(guest) = symbols {
+            let guest = guest.display();
+            session.run(&match client {
+                Client::Gdb => format!("file {guest}"),
+                Client::Lldb => format!("target create {guest}"),
+            });
+        }
+        session
+    }
+
+    /// Launch a debugger against a register-only test target (does not
+    /// [`connect`](Self::connect) yet).
+    #[track_caller]
+    pub fn registers<A: Arch + Send + 'static>(client: Client, target: Registers<A>) -> Session {
+        Session::launch_with(client, None, |log| Box::new(target.with_log(log)))
+    }
+
+    #[track_caller]
+    fn launch_with(
+        client: Client,
+        default_arch: Option<&str>,
+        target: impl FnOnce(Log) -> Box<dyn Stub>,
+    ) -> Session {
         let dir = tempfile::tempdir().expect("could not create temporary directory");
         let ctl_path = dir.path().join("ctl");
         let listener = UnixListener::bind(&ctl_path).expect("could not create control socket");
@@ -197,17 +239,21 @@ impl Session {
                     .args(["-ex", "set confirm off"])
                     .args(["-ex", "set pagination off"])
                     .args(["-ex", "set width 0"])
-                    .args(["-ex", "set architecture armv4t"])
                     // don't try to make use of the host's files
                     .args(["-ex", "set sysroot /nonexistent"])
                     .args(["-ex", &format!("source {DRIVER}")]);
+                if let Some(arch) = default_arch {
+                    cmd.args(["-iex", &format!("set architecture {arch}")]);
+                }
                 cmd
             }
             Client::Lldb => {
                 let mut cmd = Command::new(env::lldb());
-                cmd.args(["--no-lldbinit", "--batch"])
-                    .args(["-o", "settings set target.default-arch armv4t"])
-                    .args(["-o", &format!("command script import {DRIVER}")]);
+                cmd.args(["--no-lldbinit", "--batch"]);
+                if let Some(arch) = default_arch {
+                    cmd.args(["-o", &format!("settings set target.default-arch {arch}")]);
+                }
+                cmd.args(["-o", &format!("command script import {DRIVER}")]);
                 cmd
             }
         };
@@ -228,13 +274,12 @@ impl Session {
             .unwrap_or_else(|e| panic!("could not launch {cmd:?}: {e}"));
 
         let log = Log::default();
-        let extended_mode = cfg.extended_mode;
         let mut session = Session {
             client,
             debugger,
             ctl: BufReader::new(UnixStream::pair().expect("could not create socket").0),
-            extended_mode,
-            target: Some(TestTarget::new(cfg, log.clone())),
+            extended_mode: false,
+            target: Some(target(log.clone())),
             stub: None,
             expect_error: false,
             log,
@@ -249,13 +294,6 @@ impl Session {
         };
         session.set_timeout(Some(TIMEOUT));
         session.printed(); // skip any startup messages
-        if let Some(guest) = symbols {
-            let guest = guest.display();
-            session.run(&match client {
-                Client::Gdb => format!("file {guest}"),
-                Client::Lldb => format!("target create {guest}"),
-            });
-        }
         session
     }
 
@@ -312,7 +350,7 @@ impl Session {
             let (socket, _) = listener.accept().expect("could not accept connection");
             // if the target panics, the test should fail as well
             let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_stub(socket, &mut target, log.clone())
+                target.run(socket, log.clone())
             }));
             log.push(Event::End(end.unwrap_or_else(|_| Err("panicked".into()))));
             target
@@ -748,7 +786,7 @@ impl Reply {
 }
 
 /// Connection to the debugger, which logs all traffic.
-struct Socket {
+pub(crate) struct Socket {
     tx: UnixStream,
     /// Written, but not yet flushed.
     pending: Vec<u8>,
@@ -758,7 +796,7 @@ struct Socket {
 }
 
 impl Socket {
-    fn new(tx: UnixStream, log: Log) -> std::io::Result<Socket> {
+    pub(crate) fn new(tx: UnixStream, log: Log) -> std::io::Result<Socket> {
         let mut socket = tx.try_clone()?;
         let (send, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -777,6 +815,11 @@ impl Socket {
             rx,
             log,
         })
+    }
+
+    /// Wait for a byte. Returns `None` if the debugger hung up.
+    pub(crate) fn recv(&self) -> Option<u8> {
+        self.rx.recv().ok().map(|byte| self.received(byte))
     }
 
     fn received(&self, byte: u8) -> u8 {

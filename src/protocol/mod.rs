@@ -13,6 +13,7 @@ mod response_writer;
 
 pub(crate) mod commands;
 pub(crate) mod recv_packet;
+pub(crate) use common::hex;
 pub(crate) use common::split::SplitExt;
 pub(crate) use common::thread_id::ConcreteThreadId;
 pub(crate) use common::thread_id::IdKind;

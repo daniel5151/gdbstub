@@ -109,9 +109,9 @@ If you're interested in the low-level technical details of how IDETs work, I've 
 
 ## Feature flags
 
-By default, the `std` and `alloc` features are enabled.
+By default, the `std`, `alloc`, and `macros` features are enabled.
 
-When using `gdbstub` in `#![no_std]` contexts, make sure to set `default-features = false`.
+When using `gdbstub` in `#![no_std]` contexts, make sure to set `default-features = false`. If you're defining a custom `Arch`, you'll probably want `features = ["macros"]` too.
 
 -   `alloc`
     -   Implement `Connection` for `Box<dyn Connection>`.
@@ -119,10 +119,15 @@ When using `gdbstub` in `#![no_std]` contexts, make sure to set `default-feature
     -   Provide built-in implementations for certain protocol features:
         -   Use a heap-allocated packet buffer in `GdbStub` (if none is provided via `GdbStubBuilder::with_packet_buffer`).
         -   (Monitor Command) Use a heap-allocated output buffer in `ConsoleOutput`.
+    -   Provide `arch::GenericArch` (for architectures built at runtime) and `arch::validate`.
 -   `std` (implies `alloc`)
     -   Implement `Connection` for [`TcpStream`](https://doc.rust-lang.org/std/net/struct.TcpStream.html) and [`UnixStream`](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html).
     -   Implement [`std::error::Error`](https://doc.rust-lang.org/std/error/trait.Error.html) for `gdbstub::Error`.
     -   Add a `TargetError::Io` variant to simplify `std::io::Error` handling from Target methods.
+-   `macros`
+    -   Provide `arch::typed`, a set of macros for implementing `Arch` (compatible with `#![no_std]`).
+    -   Disabling this drops a few dependencies (notably: `syn` and `zerocopy`)
+        -   ...though if you're using `gdbstub_arch`, you'll be pulling in these macros regardless
 -   `paranoid_unsafe`
     -   Please refer to the [`unsafe` in `gdbstub`](#unsafe-in-gdbstub) section below for more details.
 -   `core_error`
@@ -247,7 +252,7 @@ Not that this is _not_ an exhaustive list, and is subject to change.
 Additionally, while not _strict_ blockers to `1.0.0`, it would be good to explore these features as well:
 
 -   [x] Commit to a [MSRV](#minimum-supported-rust-version-msrv).
--   [ ] Remove lingering instances of `RawRegId` from `gdbstub_arch` ([\#29](https://github.com/daniel5151/gdbstub/issues/29))
+-   [x] Remove lingering instances of `RawRegId` from `gdbstub_arch` ([\#29](https://github.com/daniel5151/gdbstub/issues/29))
 -   [x] Exposing `async/await` Connection support (particularly wrt. handling GDB client interrupts) ([\#36](https://github.com/daniel5151/gdbstub/issues/36))
 -   [ ] Exposing `async/await` `Target` handler support ([\#159](https://github.com/daniel5151/gdbstub/issues/159))
 -   [ ] How/if to support [LLDB extensions](https://raw.githubusercontent.com/llvm-mirror/lldb/master/docs/lldb-gdb-remote.txt) ([\#99](https://github.com/daniel5151/gdbstub/issues/99))

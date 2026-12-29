@@ -9,21 +9,37 @@ use crate::target::TargetResult;
 pub trait MultiThreadBase: Target {
     /// Read the target's registers.
     ///
+    /// `regs` starts out zero-initialized, so any register you leave unset will
+    /// appear as zero in the debugger. To report registers as unavailable
+    /// instead, see [`UnavailableRegisters`].
+    ///
     /// If the registers could not be accessed, an appropriate non-fatal error
     /// should be returned.
+    ///
+    /// [`UnavailableRegisters`]:
+    ///     super::unavailable_registers::UnavailableRegisters
     fn read_registers(
         &mut self,
-        regs: &mut <Self::Arch as Arch>::Registers,
+        regs: <Self::Arch as Arch>::Registers<'_>,
         tid: Self::Tid,
     ) -> TargetResult<(), Self>;
 
     /// Write the target's registers.
     ///
+    /// `regs` always contains all bulk registers, even if the user only changed
+    /// one. For read-only registers, simply ignore the incoming value rather
+    /// than returning an error.
+    ///
+    /// **If a register is [unavailable], its value in `regs` was made up by the
+    /// debugger and must be ignored.**
+    ///
     /// If the registers could not be accessed, an appropriate non-fatal error
     /// should be returned.
+    ///
+    /// [unavailable]: super::unavailable_registers::UnavailableRegisters
     fn write_registers(
         &mut self,
-        regs: &<Self::Arch as Arch>::Registers,
+        regs: <Self::Arch as Arch>::Registers<'_>,
         tid: Self::Tid,
     ) -> TargetResult<(), Self>;
 
@@ -40,6 +56,18 @@ pub trait MultiThreadBase: Target {
     fn support_single_register_access(
         &mut self,
     ) -> Option<super::single_register_access::SingleRegisterAccessOps<'_, Self>> {
+        None
+    }
+
+    /// Support for reporting that registers are currently unavailable.
+    /// See [`UnavailableRegisters`] for more details.
+    ///
+    /// [`UnavailableRegisters`]:
+    /// super::unavailable_registers::UnavailableRegisters
+    #[inline(always)]
+    fn support_unavailable_registers(
+        &mut self,
+    ) -> Option<super::unavailable_registers::UnavailableRegistersOps<'_, Self>> {
         None
     }
 

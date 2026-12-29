@@ -10,7 +10,8 @@ architectures.
 _Note:_ If an architecture is missing from this crate, that does _not_ mean
 that it can't be used with `gdbstub`! So-long as there's support for the
 target architecture in GDB, it should be fairly straightforward to implement
-`Arch` manually.
+`Arch` yourself using the macros in [`gdbstub::arch::typed`](https://docs.rs/gdbstub/latest/gdbstub/arch/typed).
+The same applies if you want to add custom registers to an existing architecture in this crate.
 
 Please consider upstreaming any missing `Arch` implementations you happen to
 implement yourself! Aside from the altruistic motive of improving `gdbstub`,

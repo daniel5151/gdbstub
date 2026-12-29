@@ -24,7 +24,7 @@ fn gdb() {
 
 #[test]
 fn lldb() {
-    let mut s = Session::lldb(Config::lldb());
+    let mut s = Session::lldb(Config::default());
     assert_eq!(s.eval("$pc"), 0x1000);
     transcript!(
         s,

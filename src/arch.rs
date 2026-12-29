@@ -1,11 +1,28 @@
 //! Traits to encode architecture-specific target information.
 //!
-//! # Community created `Arch` Implementations
+//! # Picking an `Arch`
 //!
-//! Before getting your hands dirty and implementing a new `Arch` from scratch,
-//! make sure to check out [`gdbstub_arch`](https://docs.rs/gdbstub_arch), a
-//! companion crate to `gdbstub` which aggregates community-created `Arch`
-//! implementations for most common architectures!
+//! Every [`Target`](crate::target::Target) has an [`Arch`], which is how
+//! `gdbstub` (and in turn, the debugger) finds out about the target's
+//! registers, pointer size, etc...
+//!
+//! Thankfully, you almost certainly _won't_ have to write one from scratch!
+//! Pick the first option that fits your target:
+//!
+//! 1. **Use an existing implementation.** Before getting your hands dirty, make
+//!    sure to check out [`gdbstub_arch`](https://docs.rs/gdbstub_arch), a
+//!    companion crate to `gdbstub` which aggregates community-created `Arch`
+//!    implementations for most common architectures!
+//! 2. **Use the macros in [`typed`].** If your architecture isn't in
+//!    `gdbstub_arch`, or adds custom registers on top of an existing one, all
+//!    you need to do is define a struct listing the registers.
+//! 3. **Use [`GenericArch`]** if you don't know your target's registers until
+//!    runtime (see [When to use
+//!    `GenericArch`](GenericArch#when-to-use-genericarch) for examples of this
+//!    niche use-case).
+//! 4. **[Implement `Arch` by hand](Arch#implementing-arch-by-hand).** You'll
+//!    almost certainly never need to do this! If you do, please file an issue -
+//!    I'd love to hear what was missing from the other options.
 //!
 //! > _Note:_ Prior to `gdbstub 0.5`, `Arch` implementations were distributed as
 //! > a part of the main `gdbstub` crate (under the `gdbstub::arch` module).
@@ -15,77 +32,83 @@
 //! >
 //! > Having community-created `Arch` implementations distributed in a separate
 //! > crate helps minimize any unnecessary "version churn" in `gdbstub` core.
+//!
+//! # Under the hood
+//!
+//! There's nothing magical about the macros or `GenericArch`: they just
+//! implement the [`Arch`] trait, the exact same way you could by hand.
+//!
+//! ..._that being said_, you almost certainly don't want to write an `Arch`
+//! impl by hand! `Arch` is deliberately shaped to give the compiler as much
+//! room as possible for _machine-level_ codegen optimizations and dead-code
+//! elimination. While implementing it manually isn't _impossible_, it involves
+//! a lot of rote, repetitive boilerplate that isn't particularly fun to read or
+//! write.
+//!
+//! At its core, an `Arch` is just a list of registers. Everything debuggers get
+//! to know about a target's registers is generated from that one list, whether
+//! via the [target description XML](crate::target::TargetDescriptionXml) or
+//! LLDB's `qRegisterInfo`.
+//!
+//! If you're interested in the low-level technical details (and how `Arch`
+//! ended up looking the way it does), check out the writeup in
+//! [`docs/register_table_exploration.md`](https://github.com/daniel5151/gdbstub/blob/master/docs/register_table_exploration.md).
 
 use crate::internal::BeBytes;
 use crate::internal::LeBytes;
 use core::fmt::Debug;
-use core::num::NonZeroUsize;
 use num_traits::FromPrimitive;
 use num_traits::PrimInt;
 use num_traits::Unsigned;
 
-/// Register identifier for target registers.
-///
-/// These identifiers are used by GDB to signal which register to read/wite when
-/// performing [single register accesses].
-///
-/// [single register accesses]:
-/// crate::target::ext::base::single_register_access::SingleRegisterAccess
-pub trait RegId: Sized + Debug {
-    /// Map raw GDB register number to a corresponding `RegId` and optional
-    /// register size.
-    ///
-    /// If the register size is specified here, gdbstub will include a runtime
-    /// check that ensures target implementations do not send back more
-    /// bytes than the register allows.
-    ///
-    /// Returns `None` if the register is not available.
-    fn from_raw_id(id: usize) -> Option<(Self, Option<NonZeroUsize>)>;
+#[cfg(feature = "alloc")]
+mod generic;
+pub(crate) mod table;
+#[cfg(feature = "macros")]
+pub mod typed;
+mod types;
 
-    /// Map a `RegId` back to a raw GDB register number.
-    ///
-    /// Returns `None` if this mapping direction is not implemented.
-    ///
-    /// This method currently only needs to return `Some` for registers sent
-    /// with [`StopReasonReporter::add_reg`].
-    ///
-    /// [`StopReasonReporter::add_reg`]: crate::stub::state_machine::StopReasonReporter::add_reg
-    fn to_raw_id(&self) -> Option<usize> {
-        None
-    }
+#[cfg(feature = "alloc")]
+pub use self::generic::GenericArch;
+#[cfg(feature = "alloc")]
+pub use self::generic::GenericRegister;
+pub use self::table::Feature;
+pub use self::table::RegisterInfo;
+pub use self::table::RegisterTable;
+pub use self::table::Regs;
+pub use self::table::Role;
+pub use self::table::for_each_register;
+#[cfg(feature = "alloc")]
+pub use self::table::validate;
+pub use self::types::Bits;
+pub use self::types::Type;
+
+/// A single register, paired with a reference to its value.
+///
+/// Usually an enum so targets can `match` on which register it is. The methods
+/// here are for generic code that doesn't care.
+///
+/// It's fine if this type includes registers that not all targets have -
+/// `gdbstub` only ever constructs variants that [`Target::arch`] says exist.
+///
+/// [`Target::arch`]: crate::target::Target::arch
+pub trait Register {
+    /// The register number debuggers use to refer to this register.
+    fn num(&self) -> u16;
+
+    /// The register's value in the target's byte order.
+    fn as_bytes(&self) -> &[u8];
 }
 
-/// Stub implementation -- Returns `None` for all raw IDs.
-impl RegId for () {
-    fn from_raw_id(_id: usize) -> Option<(Self, Option<NonZeroUsize>)> {
-        None
+/// Use raw `(register_number, value_bytes)` pairs as-is.
+impl Register for (u16, &mut [u8]) {
+    fn num(&self) -> u16 {
+        self.0
     }
-}
 
-/// Methods to read/write architecture-specific registers.
-///
-/// Registers must be de/serialized in the order specified by the architecture's
-/// `<target>.xml` in the GDB source tree.
-///
-/// e.g: for ARM:
-/// github.com/bminor/binutils-gdb/blob/master/gdb/features/arm/arm-core.xml
-// TODO: add way to de/serialize arbitrary "missing"/"uncollected" registers.
-pub trait Registers: Default + Debug + Clone + PartialEq {
-    /// The type of the architecture's program counter / instruction pointer.
-    /// Must match with the corresponding `Arch::Usize`.
-    type ProgramCounter: Copy;
-
-    /// Return the value of the program counter / instruction pointer.
-    fn pc(&self) -> Self::ProgramCounter;
-
-    /// Serialize `self` into a GDB register bytestream.
-    ///
-    /// Missing registers are serialized by passing `None` to write_byte.
-    fn gdb_serialize(&self, write_byte: impl FnMut(Option<u8>));
-
-    /// Deserialize a GDB register bytestream into `self`.
-    #[allow(clippy::result_unit_err)]
-    fn gdb_deserialize(&mut self, bytes: &[u8]) -> Result<(), ()>;
+    fn as_bytes(&self) -> &[u8] {
+        self.1
+    }
 }
 
 /// Breakpoint kind for specific architectures.
@@ -124,205 +147,146 @@ impl BreakpointKind for usize {
 /// Encodes architecture-specific information, such as pointer size, register
 /// layout, etc...
 ///
-/// Types implementing `Arch` should be
-/// [Zero-variant Enums](https://doc.rust-lang.org/reference/items/enumerations.html#zero-variant-enums),
-/// as `Arch` impls are only ever used at the type level, and should never be
-/// explicitly instantiated.
+/// **You probably don't need to implement this trait yourself!** Check out
+/// [Picking an `Arch`](self#picking-an-arch) for much easier ways to get one.
+///
+/// An `Arch` can carry configuration fields (e.g: which CPU extensions are
+/// enabled), letting a single type cover an entire family of architectures.
+/// Targets tell `gdbstub` which configuration they use via [`Target::arch`].
+///
+/// # Implementing `Arch` by hand
+///
+/// > _Disclaimer:_ You almost certainly shouldn't need to do this! See
+/// > [Picking an `Arch`](self#picking-an-arch) and
+/// > [Under the hood](self#under-the-hood) first.
+///
+/// Still here? At a high level, there are two things to do: list the
+/// architecture's registers (see
+/// [`describe_registers`](Self::describe_registers)) and decide on the types
+/// targets use to access them. `gdbstub` doesn't care what these look like, so
+/// go with whatever works best for you!
+///
+/// The best place to start is the
+/// [source code of `GenericArch`](https://github.com/daniel5151/gdbstub/blob/master/src/arch/generic.rs),
+/// which uses the simplest types possible: raw register numbers and byte
+/// slices.
+///
+/// Structs and enums are a lot nicer to work with, though you'll have to write
+/// the code that turns a buffer into one of them. To get an idea of what that
+/// looks like, take a peek at [what the macros generate](typed#under-the-hood).
+///
+/// Whichever types you end up with, make sure to call [`validate`] in a test!
+///
+/// [`Target::arch`]: crate::target::Target::arch
 pub trait Arch {
     /// The architecture's pointer size (e.g: `u32` on a 32-bit system).
     type Usize: Debug + FromPrimitive + PrimInt + Unsigned + BeBytes + LeBytes;
 
-    /// The architecture's register file. See [`Registers`] for more details.
-    type Registers: Registers<ProgramCounter = Self::Usize>;
+    /// All bulk-access registers (excluding
+    /// [on-demand registers](RegisterTable#on-demand-registers)), passed to
+    /// `read_registers` and `write_registers`.
+    ///
+    /// Usually a struct of mutable references.
+    type Registers<'a>;
+
+    /// A single register paired with a mutable reference to its value. Used by
+    /// [`SingleRegisterAccess`] and [`StopReasonReporter::add_reg`].
+    ///
+    /// Usually an enum of mutable references.
+    ///
+    /// [`SingleRegisterAccess`]: crate::target::ext::base::single_register_access::SingleRegisterAccess
+    /// [`StopReasonReporter::add_reg`]: crate::stub::state_machine::StopReasonReporter::add_reg
+    type Register<'a>: Register;
 
     /// The architecture's breakpoint "kind", used to determine the "size"
     /// of breakpoint to set. See [`BreakpointKind`] for more details.
     type BreakpointKind: BreakpointKind;
 
-    /// Register identifier enum/struct.
+    /// The name debuggers know this architecture by (e.g: `armv4t` or
+    /// `i386:x86-64`).
     ///
-    /// Used to access individual registers via `Target::read/write_register`.
-    ///
-    /// > NOTE: An arch's `RegId` type is not strictly required to have a 1:1
-    /// > correspondence with the `Registers` type, and may include register
-    /// > identifiers which are separate from the main `Registers` structure.
-    /// > (e.g: the RISC-V Control and Status registers)
-    type RegId: RegId;
+    /// To get a list of names GDB recognizes, run `set architecture` (without
+    /// any arguments).
+    fn architecture(&self) -> Option<&str>;
 
-    /// (optional) Return the arch's description XML file (`target.xml`).
+    /// List all of the architecture's registers.
     ///
-    /// Implementing this method enables GDB to automatically detect the
-    /// target's architecture, saving the hassle of having to run `set
-    /// architecture <arch>` when starting a debugging session.
-    ///
-    /// These descriptions can be quite succinct. For example, the target
-    /// description for an `armv4t` target can be as simple as:
+    /// Everything debuggers know about a target's registers comes from here, so
+    /// make sure to include all of them!
     ///
     /// ```
-    /// r#"<target version="1.0"><architecture>armv4t</architecture></target>"#;
+    /// # use gdbstub::arch::{Feature, RegisterTable, Regs, Role, Type};
+    /// # struct MyArch { has_fpu: bool }
+    /// static CORE: Feature<'_> = Feature {
+    ///     name: "my-arch.core",
+    ///     regs: &[
+    ///         Regs::new(0, "r0 r1 r2 r3 r4 r5 r6 r7", 32),
+    ///         Regs::new(8, "pc", 32)
+    ///             .with_type(&Type::CODE_PTR)
+    ///             .with_role(Role::PC),
+    ///     ],
+    /// };
+    ///
+    /// static FPU: Feature<'_> = Feature {
+    ///     name: "my-arch.fpu",
+    ///     regs: &[Regs::new(9, "f0 f1 f2 f3", 64).with_type(&Type::F64)],
+    /// };
+    ///
+    /// # impl MyArch {
+    /// fn describe_registers(&self, table: &mut RegisterTable<'_>) {
+    ///     table.feature(&CORE);
+    ///     if self.has_fpu {
+    ///         table.feature(&FPU);
+    ///     }
+    /// }
+    /// # }
     /// ```
     ///
-    /// See the [GDB docs](https://sourceware.org/gdb/current/onlinedocs/gdb/Target-Description-Format.html)
-    /// for details on the target description XML format.
+    /// The list must stay the same for as long as a debugger is connected. Use
+    /// [`validate`] to check it for mistakes!
+    fn describe_registers(&self, table: &mut RegisterTable<'_>);
+
+    /// Turn a raw byte buffer into [`Self::Registers`].
     ///
-    /// _Note (LLDB):_ Unlike GDB, LLDB does not fall back to built-in register
-    /// definitions for registers omitted from `target.xml`, so every register
-    /// must be listed explicitly. LLDB also needs to identify the program
-    /// counter: either name it lowercase `pc`, or tag it with `generic="pc"`
-    /// (which GDB safely ignores).
+    /// `buf` holds all non-on-demand registers in ascending register-number
+    /// order, with no padding.
+    ///
+    /// Returns `None` if `buf` has the wrong size.
+    fn view_registers<'a>(&self, buf: &'a mut [u8]) -> Option<Self::Registers<'a>>;
+
+    /// Turn a register number and its raw value buffer into [`Self::Register`].
+    ///
+    /// Returns `None` if there's no such register or if `buf` has the wrong
+    /// size.
+    fn view_register<'a>(&self, num: u16, buf: &'a mut [u8]) -> Option<Self::Register<'a>>;
+
+    /// How many bytes [`view_registers`](Self::view_registers) expects.
+    ///
+    /// Useful for figuring out [how large the packet buffer needs to be].
+    ///
+    /// # Overriding this
+    ///
+    /// The default implementation adds up the size of all non-on-demand
+    /// registers in [`describe_registers`](Self::describe_registers).
+    /// Overriding it saves space on targets that don't
+    /// [send register descriptions], since register name strings won't have to
+    /// be kept around in the binary.
+    ///
+    /// [how large the packet buffer needs to be]:
+    ///     crate::stub::GdbStubBuilder::packet_buffer_size
+    /// [send register descriptions]:
+    ///     crate::target::Target::use_target_description_xml
     #[inline(always)]
-    fn target_description_xml() -> Option<&'static str> {
-        None
+    fn view_size(&self) -> usize {
+        table::view_size(self)
     }
 
-    /// (optional) (LLDB extension) Return register info for the specified
-    /// register.
+    /// (Optimization) Size of register `num` in bytes, or `None` if there's no
+    /// such register.
     ///
-    /// Implementing this method enables LLDB to dynamically query the target's
-    /// register information one by one.
-    ///
-    /// Some targets don't have register context in the compiled version of the
-    /// debugger. Help the debugger by dynamically supplying the register info
-    /// from the target. The debugger will request the register info in a
-    /// sequential manner till an error packet is received. In LLDB, the
-    /// register info search has the following
-    /// [order](https://github.com/llvm/llvm-project/blob/369ce54bb302f209239b8ebc77ad824add9df089/lldb/source/Plugins/Process/gdb-remote/ProcessGDBRemote.cpp#L397-L402):
-    ///
-    /// 1. Use the target definition python file if one is specified.
-    /// 2. If the target definition doesn't have any of the info from the
-    ///    target.xml (registers) then proceed to read the `target.xml`.
-    /// 3. Fall back on the `qRegisterInfo` packets.
-    /// 4. Use hardcoded defaults if available.
-    ///
-    /// See the LLDB [gdb-remote docs](https://github.com/llvm-mirror/lldb/blob/d01083a850f577b85501a0902b52fd0930de72c7/docs/lldb-gdb-remote.txt#L396)
-    /// for more details on the available information that a single register can
-    /// be described by and [#99](https://github.com/daniel5151/gdbstub/issues/99)
-    /// for more information on LLDB compatibility.
+    /// See [`view_size`](Self::view_size) for why you might override this.
     #[inline(always)]
-    fn lldb_register_info(reg_id: usize) -> Option<lldb::RegisterInfo<'static>> {
-        let _ = reg_id;
-        None
-    }
-}
-
-/// LLDB-specific types supporting [`Arch::lldb_register_info`] and
-/// [`LldbRegisterInfoOverride`] APIs.
-///
-/// [`LldbRegisterInfoOverride`]: crate::target::ext::lldb_register_info_override::LldbRegisterInfoOverride
-pub mod lldb {
-    /// The architecture's register information of a single register.
-    pub enum RegisterInfo<'a> {
-        /// The register info of a single register that should be written.
-        Register(Register<'a>),
-        /// The `qRegisterInfo` query shall be concluded.
-        Done,
-    }
-
-    /// Describes the register info for a single register of
-    /// the target.
-    pub struct Register<'a> {
-        /// The primary register name.
-        pub name: &'a str,
-        /// An alternate name for the register.
-        pub alt_name: Option<&'a str>,
-        /// Size in bits of a register.
-        pub bitsize: usize,
-        /// The offset within the 'g' and 'G' packet of the register data for
-        /// this register.
-        pub offset: usize,
-        /// The encoding type of the register.
-        pub encoding: Encoding,
-        /// The preferred format for display of this register.
-        pub format: Format,
-        /// The register set name this register belongs to.
-        pub set: &'a str,
-        /// The GCC compiler registers number for this register.
-        ///
-        /// _Note:_ This denotes the same `KEY:VALUE;` pair as `ehframe:VALUE;`.
-        /// See the LLDB [source](https://github.com/llvm/llvm-project/blob/b92436efcb7813fc481b30f2593a4907568d917a/lldb/source/Plugins/Process/gdb-remote/ProcessGDBRemote.cpp#L493).
-        pub gcc: Option<usize>,
-        /// The DWARF register number for this register that is used for this
-        /// register in the debug information.
-        pub dwarf: Option<usize>,
-        /// Specify as a generic register.
-        pub generic: Option<Generic>,
-        /// Other concrete register values this register is contained in.
-        pub container_regs: Option<&'a [usize]>,
-        /// Specifies which register values should be invalidated when this
-        /// register is modified.
-        pub invalidate_regs: Option<&'a [usize]>,
-    }
-
-    /// Describes the encoding type of the register.
-    #[non_exhaustive]
-    pub enum Encoding {
-        /// Unsigned integer
-        Uint,
-        /// Signed integer
-        Sint,
-        /// IEEE 754 float
-        IEEE754,
-        /// Vector register
-        Vector,
-    }
-
-    /// Describes the preferred format for display of this register.
-    #[non_exhaustive]
-    pub enum Format {
-        /// Binary format
-        Binary,
-        /// Decimal format
-        Decimal,
-        /// Hexadecimal format
-        Hex,
-        /// Floating point format
-        Float,
-        /// 8 bit signed int vector
-        VectorSInt8,
-        /// 8 bit unsigned int vector
-        VectorUInt8,
-        /// 16 bit signed int vector
-        VectorSInt16,
-        /// 16 bit unsigned int vector
-        VectorUInt16,
-        /// 32 bit signed int vector
-        VectorSInt32,
-        /// 32 bit unsigned int vector
-        VectorUInt32,
-        /// 32 bit floating point vector
-        VectorFloat32,
-        /// 128 bit unsigned int vector
-        VectorUInt128,
-    }
-
-    /// Describes the generic types that most CPUs have.
-    #[non_exhaustive]
-    pub enum Generic {
-        /// Program counter register
-        Pc,
-        /// Stack pointer register
-        Sp,
-        /// Frame pointer register
-        Fp,
-        /// Return address register
-        Ra,
-        /// CPU flags register
-        Flags,
-        /// Function argument 1
-        Arg1,
-        /// Function argument 2
-        Arg2,
-        /// Function argument 3
-        Arg3,
-        /// Function argument 4
-        Arg4,
-        /// Function argument 5
-        Arg5,
-        /// Function argument 6
-        Arg6,
-        /// Function argument 7
-        Arg7,
-        /// Function argument 8
-        Arg8,
+    fn register_size(&self, num: u16) -> Option<usize> {
+        table::find(self, num.into()).map(|slot| slot.size)
     }
 }

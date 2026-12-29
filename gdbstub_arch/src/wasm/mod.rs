@@ -63,20 +63,32 @@
 //! [this PR]: https://github.com/WebAssembly/wasi-sdk/pull/596
 //! [Wasmtime]: https://github.com/bytecodealliance/wasmtime
 
-use gdbstub::arch::Arch;
+use gdbstub::arch::Role;
+use gdbstub::arch::Type;
+use gdbstub::arch::typed::TypedArch;
+use gdbstub::arch::typed::registers;
+use gdbstub::arch::typed::u64_le;
 
 pub mod addr;
-pub mod reg;
 
 /// Implements `Arch` for the WebAssembly architecture.
-pub enum Wasm {}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wasm;
 
-impl Arch for Wasm {
-    /// Even though Wasm is nominally a 32-bit platform, LLDB's GDB RSP
-    /// extensions for Wasm uses a 64-bit address word to multiplex module
-    /// bytecode regions and linear memory regions into a single address space.
+/// WebAssembly's only register: the program counter.
+#[registers(feature = "org.llvm.wasm")]
+pub struct WasmCore {
+    /// Program Counter. See [`addr`] for how it's encoded.
+    #[reg(type = Type::CODE_PTR, role = Role::PC)]
+    pub pc: u64_le,
+}
+
+impl TypedArch for Wasm {
     type Usize = u64;
-    type Registers = reg::WasmRegisters;
-    type RegId = reg::id::WasmRegId;
+    type Registers<'a> = &'a mut WasmCore;
     type BreakpointKind = usize;
+
+    fn architecture(&self) -> Option<&str> {
+        None
+    }
 }

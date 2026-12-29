@@ -69,7 +69,7 @@ A few smaller things to note when migrating:
 
 #### `qXfer` extensions now use writer APIs instead of `(offset, length, buf)`
 
-> _Note:_ This affects `MemoryMap`, `Libraries`, `LibrariesSvr4`, `TargetDescriptionXmlOverride`, `ExecFile`, and `Auxv`.
+> _Note:_ This affects `MemoryMap`, `Libraries`, `LibrariesSvr4`, `ExecFile`, and `Auxv`.
 
 Previously, these extension methods accepted `(offset, length, buf)` and left every target to implement its own offset-slicing boilerplate (a-la `copy_range_to_buf`), as well as hand-formatting XML strings.
 
@@ -95,6 +95,196 @@ fn memory_map_xml(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self>
 If you were previously generating XML or auxiliary vectors manually, `gdbstub` now provides zero-allocation typed builders: `MemoryMapXml`, `LibrariesXml`, `LibrariesSvr4Xml`, and `AuxvWriter::entry`.
 
 When using an XML builder, choose between `XmlRequest::without_cache` (zero extra RAM; closest to the old behavior, ideal when source data is cheap to iterate) and `XmlRequest::with_cache` (generates once into an `XmlCache` until you call `invalidate()`, ideal when collecting data from the target is expensive).
+
+#### Reworked `Arch` and register access
+
+> _Note:_ This affects every target, as well as custom `Arch` implementations.
+
+An architecture's registers are now described in a single place, and `Arch` is now a regular value rather than a type-level marker. The Rust compiler will flag most of what needs updating, but **be sure to read the sections on [packet buffers](#packet-buffer-size) and [target descriptions](#changes-to-the-target-description-xml)**, since the compiler can't catch those!
+
+If you're curious about the motivation behind this rework (and how it all works under the hood), check out [register_table_exploration.md](register_table_exploration.md).
+
+##### Accessing registers
+
+Every target needs two updates:
+
+- Implement `Target::arch`, returning an `Arch` value instead of just specifying a type. This is how you configure architecture extensions.
+- Update the signatures of `read_registers` and `write_registers`. Register fields are now read/written via `get` and `set`.
+
+If your target implements `SingleRegisterAccess`, there are two more changes:
+
+- Update the signatures of `read_register` and `write_register`. Instead of a separate register ID and byte slice, they now take a single enum whose variants carry a typed mutable reference to the register's value (also accessed via `get` and `set`).
+- Return an `Availability` from `read_register` instead of a byte count. The replacement for `Ok(0)` is `Ok(Availability::Unavailable)`.
+
+In `gdbstub_arch`, these enums mirror the structure of `Arch::Registers` (e.g: `regs.core.rip` corresponds to `X86_64Register::Core(X86_64CoreRegister::Rip(val))`). Architectures with only a single register group skip the outer nesting (see `ArmRegister` below).
+
+> _Note:_ If you mark an optional register group as on-demand (e.g: `AArch64 { fpu: Include::OnDemand, .. }` or `X86_64 { avx_on_demand: true, .. }`), calling `bulk` on its field will return `None` in `read_registers` and `write_registers` even though the extension is enabled - those registers are accessed exclusively via `SingleRegisterAccess`.
+
+```rust
+// ==== 0.7.x ==== //
+
+impl SingleThreadBase for Emu {
+    fn read_registers(&mut self, regs: &mut ArmCoreRegs) -> TargetResult<(), Self> {
+        regs.pc = self.pc;
+        ...
+    }
+
+    fn write_registers(&mut self, regs: &ArmCoreRegs) -> TargetResult<(), Self> {
+        self.pc = regs.pc;
+        ...
+    }
+}
+
+impl SingleRegisterAccess for Emu {
+    fn read_register(&mut self, _tid: (), reg_id: ArmCoreRegId, buf: &mut [u8]) -> TargetResult<usize, Self> {
+        let val = match reg_id {
+            ArmCoreRegId::Gpr(i) => self.r[i as usize],
+            ArmCoreRegId::Pc => self.pc,
+            ...
+        };
+        buf.copy_from_slice(&val.to_le_bytes());
+        Ok(buf.len())
+    }
+
+    fn write_register(&mut self, _tid: (), reg_id: ArmCoreRegId, val: &[u8]) -> TargetResult<(), Self> {
+        let val = u32::from_le_bytes(val.try_into().map_err(|_| TargetError::NonFatal)?);
+        match reg_id {
+            ArmCoreRegId::Gpr(i) => self.r[i as usize] = val,
+            ArmCoreRegId::Pc => self.pc = val,
+            ...
+        }
+        Ok(())
+    }
+}
+
+// ==== 0.8.0 ==== //
+
+impl Target for Emu {
+    fn arch(&self) -> &Armv4t {
+        &Armv4t
+    }
+    ...
+}
+
+impl SingleThreadBase for Emu {
+    fn read_registers(&mut self, regs: ArmRegisters<'_>) -> TargetResult<(), Self> {
+        regs.core.pc.set(self.pc);
+        ...
+    }
+
+    fn write_registers(&mut self, regs: ArmRegisters<'_>) -> TargetResult<(), Self> {
+        self.pc = regs.core.pc.get();
+        ...
+    }
+}
+
+impl SingleRegisterAccess for Emu {
+    fn read_register(&mut self, _tid: (), reg: ArmRegister<'_>) -> TargetResult<Availability, Self> {
+        match reg {
+            // `i` is always in bounds, as long as `self.r` has the same length
+            ArmRegister::R(i, val) => val.set(self.r[usize::from(i)]),
+            ArmRegister::Pc(val) => val.set(self.pc),
+            ...
+        }
+        Ok(Availability::Available)
+    }
+
+    fn write_register(&mut self, _tid: (), reg: ArmRegister<'_>) -> TargetResult<(), Self> {
+        match reg {
+            ArmRegister::R(i, val) => self.r[usize::from(i)] = val.get(),
+            ArmRegister::Pc(val) => self.pc = val.get(),
+            ...
+        }
+        Ok(())
+    }
+}
+```
+
+##### Packet buffer size
+
+> _Note:_ This only affects you if you use `with_packet_buffer` or `packet_buffer_size`. If you don't, `gdbstub` allocates a buffer that's large enough for your target.
+
+The packet buffer now has to be large enough to hold all of the target's registers (in exchange, there's no longer a copy of them on the stack). If it's too small, `run_blocking` / `run_state_machine` will return an error stating the minimum required size.
+
+See the `GdbStubBuilder::packet_buffer_size` docs for how to pick an appropriate size and what to do if you're tight on memory.
+
+##### Removal of `report_stop_with_regs`
+
+Call `add_reg` for each register instead. It takes the same register enum as `SingleRegisterAccess`, so you no longer need to manually encode values into bytes:
+
+```rust
+// ==== 0.7.x ==== //
+
+let regs = [(ArmCoreRegId::Pc, &pc.to_le_bytes()[..])];
+gdb.report_stop_with_regs(&mut target, SingleThreadStopReason::SwBreak(()), &mut regs.into_iter())?
+
+// ==== 0.8.0 ==== //
+
+gdb.report_stop(&mut target)
+    .swbreak(())?
+    .add_reg(ArmRegister::Pc(&mut pc.into()))?
+    .done()?
+```
+
+##### Changes to `gdbstub_arch`
+
+Architectures now have fields that select extensions, which replaces having a separate type for each combination:
+
+| 0.7.x                                 | 0.8.0                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| `Armv4t`, `Msp430`, `Msp430X`, `Wasm` | unchanged                                                                      |
+| `X86_64_SSE`                          | `X86_64::BASE`                                                                 |
+| `X86_SSE`                             | `X86 { simd: Simd::Sse, ..X86::BASE }`                                         |
+| `AArch64`                             | `AArch64 { fpu: Include::Yes, ..AArch64::BASE }`                               |
+| `Riscv32`, `Riscv64`                  | `Riscv32::BASE`, `Riscv64::BASE`                                               |
+| `Mips`, `Mips64`                      | `Mips32::BASE`, `Mips64::BASE`                                                 |
+| `MipsWithDsp`, `Mips64WithDsp`        | `Mips32 { dsp: true, ..Mips32::BASE }`, `Mips64 { dsp: true, ..Mips64::BASE }` |
+| `PowerPcAltivec32`                    | `PowerPc32 { altivec: Include::Yes }`                                          |
+
+**If your target exposes AArch64 system registers, you now need to list the ones you want.** `gdbstub_arch` used to bundle 800+ of them regardless of which ones the CPU actually implemented. Without an explicit list, debuggers won't know about any system registers:
+
+```rust
+const SCTLR_EL1: SystemReg = SystemReg::new(3, 0, 1, 0, 0);
+
+const ARCH: AArch64 = AArch64 {
+    fpu: Include::Yes,
+    system_registers: &[(SCTLR_EL1, "SCTLR_EL1")],
+};
+```
+
+System registers require `SingleRegisterAccess`, where they appear as `AArch64Register::System(SCTLR_EL1, val)`. See the `SystemReg` docs for where to find register definitions. If you want to start from the old list, this prints it in the new format:
+
+```sh
+curl -s https://raw.githubusercontent.com/daniel5151/gdbstub/0.7.10/gdbstub_arch/src/aarch64/reg/id.rs |
+    sed -nE 's/.*const ([A-Z0-9_]+): Self = Self::System\(([01b_]+)\);/(SystemReg(\2), "\1"),/p' |
+    awk '!seen[$1]++' # some of them were in there twice
+```
+
+RISC-V CSRs work the same way (e.g: `csrs: &[(Csr(0x300), "mstatus")]`). If your target supported `RiscvRegId::Priv`, set `privilege: true`.
+
+> _Tip:_ If you want ad-hoc access to a huge number of system registers or CSRs without bloating your register list (or slowing down `info registers` on AArch64), consider exposing them through a custom `MonitorCmd` instead!
+
+##### Changes to the target description XML
+
+`use_target_description_xml` now returns an enum instead of a `bool`: `true` maps to `TargetDescriptionXml::Full`, and `false` maps to `TargetDescriptionXml::Disabled`.
+
+Most architectures used to report only their architecture name. That works in GDB, but leaves LLDB with no registers. By default, target descriptions now list all registers, adding ~1-2 KB to binary size. If you can't afford that and don't need LLDB support, `TargetDescriptionXml::ArchOnly` restores the old behavior.
+
+With anything other than `Full`, `Target::arch` must match what GDB assumes about the target's registers (see the `TargetDescriptionXml` docs). If you used `Armv4t` from `gdbstub_arch`, switch to `Armv4tFpa`: GDB expects FPA registers in `g`, which `Armv4t` no longer includes.
+
+`TargetDescriptionXmlOverride` and `LldbRegisterInfoOverride` have been removed. Because `Target::arch` can return a value constructed at runtime, those extensions are redundant - if your registers aren't known until runtime, use `gdbstub::arch::GenericArch`.
+
+##### Custom `Arch` implementations
+
+> _Note:_ If you only use architectures from `gdbstub_arch`, you can skip this section.
+
+Rather than porting your old implementation directly, it's a _lot_ easier to switch to the new macros in `gdbstub::arch::typed`! They replace `target_description_xml`, `lldb_register_info`, `Registers`, and `RegId` with plain structs listing the registers. If you use `default-features = false`, make sure to enable the `macros` feature.
+
+If the macros don't fit your use case, the `gdbstub::arch` module docs cover the alternatives.
+
+If your old `gdb_serialize` impl passed `None` to report unavailable registers, that's now handled at the target level via the new `UnavailableRegisters` extension.
+
+Whichever approach you pick, make sure to call `gdbstub::arch::validate` in a test!
 
 #### Simplified `HostIoPread`, `HostIoReadlink`, and `ThreadExtraInfo` APIs
 

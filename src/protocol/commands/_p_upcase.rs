@@ -3,7 +3,7 @@ use super::prelude::*;
 #[derive(Debug)]
 pub struct P<'a> {
     pub reg_id: usize,
-    pub val: &'a [u8],
+    pub val: &'a mut [u8],
 }
 
 impl<'a> ParseCommand<'a> for P<'a> {

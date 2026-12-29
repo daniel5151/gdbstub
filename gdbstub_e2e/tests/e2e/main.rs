@@ -3,6 +3,7 @@
 // panicking is how tests report things
 #![allow(clippy::panic)]
 
+mod arches;
 mod breakpoints;
 mod catch_syscalls;
 mod events;

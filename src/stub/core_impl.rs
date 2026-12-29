@@ -10,6 +10,8 @@ use crate::stub::error::InternalError;
 use crate::target::Target;
 use core::marker::PhantomData;
 
+pub(crate) use registers::required_packet_buffer_size;
+
 /// Common imports used by >50% of all extensions.
 ///
 /// Do not clutter this prelude with types only used by a few extensions.
@@ -39,6 +41,7 @@ mod lldb_register_info;
 mod memory_map;
 mod monitor_cmd;
 mod no_ack_mode;
+mod registers;
 mod resume;
 mod reverse_exec;
 mod section_offsets;

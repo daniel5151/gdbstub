@@ -12,6 +12,7 @@
 
 mod env;
 mod log;
+pub mod registers;
 mod session;
 mod target;
 

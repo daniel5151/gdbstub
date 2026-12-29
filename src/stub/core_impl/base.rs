@@ -4,13 +4,13 @@ use super::prelude::*;
 use crate::FAKE_PID;
 use crate::SINGLE_THREAD_TID;
 use crate::arch::Arch;
-use crate::arch::Registers;
 use crate::common::Pid;
 use crate::common::Tid;
 use crate::protocol::IdKind;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::SpecificThreadId;
 use crate::protocol::commands::ext::Base;
+use crate::target::TargetDescriptionXml;
 use crate::target::ext::base::BaseOps;
 use crate::target::ext::base::ResumeOps;
 
@@ -223,10 +223,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     res.write_str(";QCatchSyscalls+");
                 }
 
-                if target.use_target_description_xml()
-                    && (T::Arch::target_description_xml().is_some()
-                        || target.support_target_description_xml_override().is_some())
-                {
+                if target.use_target_description_xml() != TargetDescriptionXml::Disabled {
                     res.write_str(";qXfer:features:read+");
                 }
 
@@ -277,33 +274,12 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 res.write_str(if is_attached { "1" } else { "0" });
                 HandlerStatus::Handled
             }
-            Base::g(_) => {
-                let mut regs: <T::Arch as Arch>::Registers = Default::default();
-                match target.base_ops() {
-                    BaseOps::SingleThread(ops) => ops.read_registers(&mut regs),
-                    BaseOps::MultiThread(ops) => {
-                        ops.read_registers(&mut regs, self.current_mem_tid)
-                    }
-                }
-                .handle_error()?;
-
-                regs.gdb_serialize(|val| match val {
-                    Some(b) => res.write_hex_buf(&[b]),
-                    None => res.write_str("xx"),
-                });
+            Base::g(cmd) => {
+                self.read_registers(res, target, cmd.buf)?;
                 HandlerStatus::Handled
             }
             Base::G(cmd) => {
-                let mut regs: <T::Arch as Arch>::Registers = Default::default();
-                regs.gdb_deserialize(cmd.vals)
-                    .map_err(|_| Error::UnexpectedReg)?;
-
-                match target.base_ops() {
-                    BaseOps::SingleThread(ops) => ops.write_registers(&regs),
-                    BaseOps::MultiThread(ops) => ops.write_registers(&regs, self.current_mem_tid),
-                }
-                .handle_error()?;
-
+                self.write_registers(target, cmd)?;
                 HandlerStatus::NeedsOk
             }
             Base::m(cmd) => {

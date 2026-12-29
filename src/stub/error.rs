@@ -45,7 +45,12 @@ pub(crate) enum InternalError<T, C> {
     // I'll find the time to cut a breaking release of gdbstub, I'd prefer to
     // push out this feature as a non-breaking change now.
     MissingCurrentActivePidImpl,
-    MissingToRawId,
+    InvalidArch,
+    InvalidRegister,
+    InvalidRegisterSet,
+    MissingSingleRegisterAccess,
+    /// Carries the minimum required buffer size in bytes.
+    PacketBufferTooSmall(usize),
     TracepointUnsupportedSourceEnumeration,
     UnsupportedStopReason,
 
@@ -90,7 +95,11 @@ impl<T, C> InternalError<T, C> {
             TargetError(_)
             | ImplicitSwBreakpoints
             | MissingCurrentActivePidImpl
-            | MissingToRawId
+            | InvalidArch
+            | InvalidRegister
+            | InvalidRegisterSet
+            | MissingSingleRegisterAccess
+            | PacketBufferTooSmall(_)
             | TracepointUnsupportedSourceEnumeration
             | UnsupportedStopReason => "Target",
 
@@ -106,8 +115,12 @@ impl<T, C> InternalError<T, C> {
             | Connection(_, _)
             | ImplicitSwBreakpoints
             | MissingCurrentActivePidImpl
-            | MissingToRawId
+            | InvalidArch
+            | InvalidRegister
+            | InvalidRegisterSet
+            | MissingSingleRegisterAccess
             | PacketBufferOverflow
+            | PacketBufferTooSmall(_)
             | PacketParse(_)
             | TargetError(_)
             | TracepointFeatureUnimplemented(_)
@@ -240,9 +253,25 @@ where
                 f,
                 "GDB client attempted to attach to a new process, but the target has not implemented support for `ExtendedMode::support_current_active_pid`"
             ),
-            MissingToRawId => write!(
+            InvalidArch => write!(
                 f,
-                "A RegId was used with an API that requires raw register IDs to be available (e.g. `StopReasonReporter::add_reg`) but returned `None` from `to_raw_id()`"
+                "The target's `Arch` implementation is inconsistent. Use `gdbstub::arch::validate` to find out what's wrong"
+            ),
+            MissingSingleRegisterAccess => write!(
+                f,
+                "The target's `Arch` has on-demand registers, but the target hasn't implemented support for `SingleRegisterAccess`"
+            ),
+            InvalidRegister => write!(
+                f,
+                "The target used a register not present in `Target::arch` or a value of the wrong size. See `StopReasonReporter::add_reg`"
+            ),
+            InvalidRegisterSet => write!(
+                f,
+                "The target passed a `RegisterSet` entry that isn't a reference to one of the registers in `regs` (e.g: a copy). See `UnavailableRegisters`"
+            ),
+            PacketBufferTooSmall(size) => write!(
+                f,
+                "The packet buffer can't hold all of the target's registers (must be at least {size} bytes). See `GdbStubBuilder::packet_buffer_size`"
             ),
             TracepointUnsupportedSourceEnumeration => write!(
                 f,

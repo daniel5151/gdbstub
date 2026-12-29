@@ -3,9 +3,12 @@ use gdbstub::common::Signal;
 use gdbstub::common::Tid;
 use gdbstub::target;
 use gdbstub::target::Target;
+use gdbstub::target::TargetDescriptionXml;
 use gdbstub::target::TargetResult;
 use gdbstub::target::ext::base::multithread::MultiThreadBase;
 use gdbstub::target::ext::base::multithread::MultiThreadResume;
+use gdbstub_arch::arm::ArmFpaRegisters;
+use gdbstub_arch::arm::Armv4tFpa;
 
 pub struct DummyTarget {}
 
@@ -16,9 +19,14 @@ impl DummyTarget {
 }
 
 impl Target for DummyTarget {
-    type Arch = gdbstub_arch::arm::Armv4t;
+    type Arch = Armv4tFpa;
     type Error = &'static str;
     type Tid = gdbstub::common::Tid;
+
+    #[inline(always)]
+    fn arch(&self) -> &Armv4tFpa {
+        &Armv4tFpa
+    }
 
     #[inline(always)]
     fn base_ops(&mut self) -> target::ext::base::BaseOps<'_, Self::Arch, Self::Error, Self::Tid> {
@@ -55,6 +63,12 @@ impl Target for DummyTarget {
         false
     }
 
+    // only send the name of the architecture to save space
+    #[inline(always)]
+    fn use_target_description_xml(&self) -> TargetDescriptionXml {
+        TargetDescriptionXml::ArchOnly
+    }
+
     #[inline(always)]
     fn support_breakpoints(
         &mut self,
@@ -73,21 +87,13 @@ impl Target for DummyTarget {
 
 impl MultiThreadBase for DummyTarget {
     #[inline(never)]
-    fn read_registers(
-        &mut self,
-        _regs: &mut gdbstub_arch::arm::reg::ArmCoreRegs,
-        _tid: Tid,
-    ) -> TargetResult<(), Self> {
+    fn read_registers(&mut self, _regs: ArmFpaRegisters<'_>, _tid: Tid) -> TargetResult<(), Self> {
         print_str("> read_registers");
         Ok(())
     }
 
     #[inline(never)]
-    fn write_registers(
-        &mut self,
-        _regs: &gdbstub_arch::arm::reg::ArmCoreRegs,
-        _tid: Tid,
-    ) -> TargetResult<(), Self> {
+    fn write_registers(&mut self, _regs: ArmFpaRegisters<'_>, _tid: Tid) -> TargetResult<(), Self> {
         print_str("> write_registers");
         Ok(())
     }

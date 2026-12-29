@@ -11,11 +11,16 @@ use armv4t_emu::Cpu;
 use armv4t_emu::Memory;
 use armv4t_emu::Mode;
 use armv4t_emu::reg;
+use gdbstub::arch::Register;
+use gdbstub::arch::for_each_register;
+use gdbstub::arch::typed::u32_le;
 use gdbstub::common::Tid;
+use gdbstub::target::Target;
 use gdbstub::target::TargetError;
 use gdbstub::target::TargetResult;
 use gdbstub::target::ext::base::multithread::MultiThreadBase;
 use gdbstub::target::ext::base::multithread::MultiThreadResumeOps;
+use gdbstub::target::ext::base::single_register_access::Availability;
 use gdbstub::target::ext::base::single_register_access::SingleRegisterAccess;
 use gdbstub::target::ext::base::single_register_access::SingleRegisterAccessOps;
 use gdbstub::target::ext::base::singlethread::SingleThreadBase;
@@ -23,23 +28,20 @@ use gdbstub::target::ext::base::singlethread::SingleThreadResumeOps;
 use gdbstub::target::ext::thread_extra_info::ThreadExtraInfo;
 use gdbstub::target::ext::thread_extra_info::ThreadExtraInfoOps;
 use gdbstub::target::ext::thread_extra_info::ThreadExtraInfoWriter;
-use gdbstub_arch::arm::reg::ArmCoreRegs;
-use gdbstub_arch::arm::reg::id::ArmCoreRegId;
+use gdbstub_arch::arm::ArmCore;
+use gdbstub_arch::arm::ArmRegister;
+use gdbstub_arch::arm::ArmRegisters;
 use std::fmt::Write;
 
-pub(super) fn get_regs(cpu: &Cpu) -> ArmCoreRegs {
-    let get = |r| cpu.reg_get(Mode::User, r);
-    let mut regs = ArmCoreRegs {
+pub(super) fn get_regs(cpu: &Cpu) -> ArmCore {
+    let get = |r| cpu.reg_get(Mode::User, r).into();
+    ArmCore {
+        r: std::array::from_fn(|r| get(r as u8)),
         sp: get(reg::SP),
         lr: get(reg::LR),
         pc: get(reg::PC),
         cpsr: get(reg::CPSR),
-        ..Default::default()
-    };
-    for (r, val) in regs.r.iter_mut().enumerate() {
-        *val = get(r as u8);
     }
-    regs
 }
 
 impl TestTarget {
@@ -55,11 +57,11 @@ impl TestTarget {
 }
 
 impl SingleThreadBase for TestTarget {
-    fn read_registers(&mut self, regs: &mut ArmCoreRegs) -> TargetResult<(), Self> {
+    fn read_registers(&mut self, regs: ArmRegisters<'_>) -> TargetResult<(), Self> {
         MultiThreadBase::read_registers(self, regs, cpu_to_tid(0))
     }
 
-    fn write_registers(&mut self, regs: &ArmCoreRegs) -> TargetResult<(), Self> {
+    fn write_registers(&mut self, regs: ArmRegisters<'_>) -> TargetResult<(), Self> {
         MultiThreadBase::write_registers(self, regs, cpu_to_tid(0))
     }
 
@@ -72,32 +74,33 @@ impl SingleThreadBase for TestTarget {
     }
 
     support! {
-        #[|cfg: &Config| cfg.resume]
-        fn support_resume -> SingleThreadResumeOps<'_, Self>;
-
         #[|cfg: &Config| cfg.single_register_access]
         fn support_single_register_access -> SingleRegisterAccessOps<'_, Self>;
+
+        #[|cfg: &Config| cfg.resume]
+        fn support_resume -> SingleThreadResumeOps<'_, Self>;
     }
 }
 
 impl MultiThreadBase for TestTarget {
-    fn read_registers(&mut self, regs: &mut ArmCoreRegs, tid: Tid) -> TargetResult<(), Self> {
-        *regs = match self.trace.selected_regs() {
-            Some(regs) => regs.clone(),
+    fn read_registers(&mut self, regs: ArmRegisters<'_>, tid: Tid) -> TargetResult<(), Self> {
+        *regs.core = match self.trace.selected_regs() {
+            Some(regs) => *regs,
             None => get_regs(&self.machine.cpus[tid_to_cpu(tid)]),
         };
         Ok(())
     }
 
-    fn write_registers(&mut self, regs: &ArmCoreRegs, tid: Tid) -> TargetResult<(), Self> {
+    fn write_registers(&mut self, regs: ArmRegisters<'_>, tid: Tid) -> TargetResult<(), Self> {
+        let regs = regs.core;
         log_call!(
             self,
             "write_registers(tid={tid}, r0={:#x}, pc={:#x})",
-            regs.r[0],
-            regs.pc
+            regs.r[0].get(),
+            regs.pc.get()
         );
         let cpu = &mut self.machine.cpus[tid_to_cpu(tid)];
-        let mut set = |r, val| cpu.reg_set(Mode::User, r, val);
+        let mut set = |r, val: u32_le| cpu.reg_set(Mode::User, r, val.get());
         for (r, val) in regs.r.iter().enumerate() {
             set(r as u8, *val);
         }
@@ -135,11 +138,11 @@ impl MultiThreadBase for TestTarget {
     }
 
     support! {
-        #[|cfg: &Config| cfg.resume]
-        fn support_resume -> MultiThreadResumeOps<'_, Self>;
-
         #[|cfg: &Config| cfg.single_register_access]
         fn support_single_register_access -> SingleRegisterAccessOps<'_, Self>;
+
+        #[|cfg: &Config| cfg.resume]
+        fn support_resume -> MultiThreadResumeOps<'_, Self>;
 
         fn support_thread_extra_info -> ThreadExtraInfoOps<'_, Self>;
     }
@@ -156,14 +159,15 @@ impl ThreadExtraInfo for TestTarget {
     }
 }
 
-fn reg_num(id: ArmCoreRegId) -> Option<u8> {
-    match id {
-        ArmCoreRegId::Gpr(r) => Some(r),
-        ArmCoreRegId::Sp => Some(reg::SP),
-        ArmCoreRegId::Lr => Some(reg::LR),
-        ArmCoreRegId::Pc => Some(reg::PC),
-        ArmCoreRegId::Cpsr => Some(reg::CPSR),
-        _ => None,
+/// Turn a register into the number that `armv4t_emu` uses for it, and its
+/// value.
+fn reg_num(reg: ArmRegister<'_>) -> (u8, &mut u32_le) {
+    match reg {
+        ArmRegister::R(r, val) => (r.get(), val),
+        ArmRegister::Sp(val) => (reg::SP, val),
+        ArmRegister::Lr(val) => (reg::LR, val),
+        ArmRegister::Pc(val) => (reg::PC, val),
+        ArmRegister::Cpsr(val) => (reg::CPSR, val),
     }
 }
 
@@ -171,22 +175,23 @@ impl SingleRegisterAccess for TestTarget {
     fn read_register(
         &mut self,
         tid: Tid,
-        id: ArmCoreRegId,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self> {
-        // reporting zero bytes marks the register as unavailable
-        let Some(r) = reg_num(id) else { return Ok(0) };
-        let val = self.machine.cpus[tid_to_cpu(tid)].reg_get(Mode::User, r);
-        buf.copy_from_slice(&val.to_le_bytes());
-        Ok(buf.len())
+        reg: ArmRegister<'_>,
+    ) -> TargetResult<Availability, Self> {
+        let (num, val) = reg_num(reg);
+        val.set(self.machine.cpus[tid_to_cpu(tid)].reg_get(Mode::User, num));
+        Ok(Availability::Available)
     }
 
-    fn write_register(&mut self, tid: Tid, id: ArmCoreRegId, val: &[u8]) -> TargetResult<(), Self> {
-        let val: [u8; 4] = val.try_into().map_err(|_| TargetError::NonFatal)?;
-        let val = u32::from_le_bytes(val);
-        log_call!(self, "write_register(tid={tid}, {id:?}, {val:#x})");
-        let r = reg_num(id).ok_or(TargetError::NonFatal)?;
-        self.machine.cpus[tid_to_cpu(tid)].reg_set(Mode::User, r, val);
+    fn write_register(&mut self, tid: Tid, reg: ArmRegister<'_>) -> TargetResult<(), Self> {
+        let mut name = String::new();
+        for_each_register(self.arch(), |info| {
+            if info.num == reg.num() {
+                name = info.name.into();
+            }
+        });
+        let (num, val) = reg_num(reg);
+        log_call!(self, "write_register(tid={tid}, {name}, {val:#x})");
+        self.machine.cpus[tid_to_cpu(tid)].reg_set(Mode::User, num, val.get());
         Ok(())
     }
 }

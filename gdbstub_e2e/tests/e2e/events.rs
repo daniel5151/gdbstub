@@ -30,7 +30,7 @@ fn print_lldb() {
     let mut s = Session::lldb(Config {
         syscall: Some(Syscall::Print("hello from the target\n")),
         guest: true,
-        ..Config::lldb()
+        ..Default::default()
     });
     transcript!(
         s,

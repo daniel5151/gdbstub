@@ -29,9 +29,9 @@
 //!
 //! - The [`Target::Arch`](trait.Target.html#associatedtype.Arch) associated
 //!   type encodes information about the target's architecture, such as its
-//!   pointer size, register layout, etc... `gdbstub` comes with several
-//!   built-in architecture definitions, which can be found under the
-//!   [`arch`](crate::arch) module.
+//!   pointer size, register layout, etc... See [Picking an
+//!   `Arch`](crate::arch#picking-an-arch) for how to choose one (spoiler: you
+//!   probably won't have to write it yourself).
 //!
 //! - The [`Target::Error`](trait.Target.html#associatedtype.Error) associated
 //!   type allows implementors to plumb-through their own project-specific fatal
@@ -49,11 +49,14 @@
 //!
 //! ## Required Methods (Base Protocol)
 //!
-//! A minimal `Target` implementation only needs to implement a single method:
-//! [`Target::base_ops`](trait.Target.html#tymethod.base_ops). This method is
-//! used to select which set of [`base`](crate::target::ext::base)
-//! debugging operations will be used to control the target. These are
-//! fundamental operations such as reading/writing memory, etc...
+//! A minimal `Target` implementation only needs to implement two methods:
+//!
+//! - [`Target::arch`](trait.Target.html#tymethod.arch) returns the target's
+//!   `Arch` value (including any enabled extensions).
+//! - [`Target::base_ops`](trait.Target.html#tymethod.base_ops) is used to
+//!   select which set of [`base`](crate::target::ext::base) debugging
+//!   operations will be used to control the target. These are fundamental
+//!   operations such as reading/writing registers and memory, etc...
 //!
 //! All other methods are entirely optional! Check out the
 //! [`ext`](ext#modules) module for a full list of currently supported protocol
@@ -118,12 +121,22 @@
 //! use gdbstub::target::ext::breakpoints::{Breakpoints, SwBreakpoint};
 //! use gdbstub::target::ext::breakpoints::{BreakpointsOps, SwBreakpointOps};
 //!
-//! struct MyTarget;
+//! use gdbstub_arch::arm::{ArmRegisters, Armv4t}; // as an example
+//!
+//! struct MyTarget {
+//!     regs: [u32; 13],
+//!     pc: u32,
+//! }
 //!
 //! impl Target for MyTarget {
 //!     type Error = ();
-//!     type Arch = gdbstub_arch::arm::Armv4t; // as an example
+//!     type Arch = Armv4t;
 //!     type Tid = ();
+//!
+//!     #[inline(always)]
+//!     fn arch(&self) -> &Armv4t {
+//!         &Armv4t
+//!     }
 //!
 //!     #[inline(always)]
 //!     fn base_ops(&mut self) -> BaseOps<Self::Arch, Self::Error, Self::Tid> {
@@ -140,13 +153,27 @@
 //! impl SingleThreadBase for MyTarget {
 //!     fn read_registers(
 //!         &mut self,
-//!         regs: &mut gdbstub_arch::arm::reg::ArmCoreRegs,
-//!     ) -> TargetResult<(), Self> { todo!() }
+//!         regs: ArmRegisters<'_>,
+//!     ) -> TargetResult<(), Self> {
+//!         for (reg, val) in regs.core.r.iter_mut().zip(self.regs) {
+//!             reg.set(val);
+//!         }
+//!         regs.core.pc.set(self.pc);
+//!         // ...and so on
+//!         Ok(())
+//!     }
 //!
 //!     fn write_registers(
 //!         &mut self,
-//!         regs: &gdbstub_arch::arm::reg::ArmCoreRegs
-//!     ) -> TargetResult<(), Self> { todo!() }
+//!         regs: ArmRegisters<'_>,
+//!     ) -> TargetResult<(), Self> {
+//!         for (reg, val) in regs.core.r.iter().zip(&mut self.regs) {
+//!             *val = reg.get();
+//!         }
+//!         self.pc = regs.core.pc.get();
+//!         // ...and so on
+//!         Ok(())
+//!     }
 //!
 //!     fn read_addrs(
 //!         &mut self,
@@ -372,6 +399,58 @@ impl<E: From<XmlCacheTooSmall>> From<XmlCacheTooSmall> for TargetError<E> {
 /// error value is in-fact `TargetError<Self::Error>` (not `Self`).
 pub type TargetResult<T, Tgt> = Result<T, TargetError<<Tgt as Target>::Error>>;
 
+/// Controls how much architecture metadata is sent to the client in
+/// `target.xml`. See [`Target::use_target_description_xml`].
+///
+/// `gdbstub` generates the XML automatically from [`Target::arch`]. For details
+/// on the format itself, see the
+/// [GDB docs](https://sourceware.org/gdb/current/onlinedocs/gdb/Target-Description-Format.html).
+///
+/// # Leaving out registers
+///
+/// Listing registers in `target.xml` takes up binary space for their names and
+/// types. If you omit them, the client falls back to built-in assumptions about
+/// which registers exist, their widths, and their wire order.
+///
+/// **[`Target::arch`] must match those assumptions**, or registers will read
+/// back garbage or fail to access altogether.
+///
+/// There's no universal rule for what a client assumes: it varies per
+/// architecture, may include legacy registers few CPUs actually have, and can
+/// depend on the binary being debugged. To inspect GDB's assumptions, connect
+/// to your target and run `maint print remote-registers`. If you're using an
+/// [`Arch`] from `gdbstub_arch`, check its docs for notes on this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetDescriptionXml {
+    /// Send the architecture name and all register definitions.
+    Full,
+    /// Send only the [architecture name](Arch::architecture).
+    ///
+    /// GDB can [work with this](#leaving-out-registers), whereas **LLDB
+    /// generally cannot** and ends up with no registers (versions prior to 19
+    /// may even crash).
+    ///
+    /// [`Target::use_lldb_register_info`] has no effect in this mode: using
+    /// both wouldn't save space and triggers a crash in LLDB 18.
+    ArchOnly,
+    /// Don't send a target description XML at all.
+    ///
+    /// Besides [assuming the register layout](#leaving-out-registers), the
+    /// client must determine the architecture another way (e.g: from the
+    /// executable being debugged, or via `set architecture`).
+    Disabled,
+}
+
+/// Whether to respond to `qRegisterInfo`.
+// DEVNOTE: LLDB 18 finalizes its register list after reading target XML even if
+// the XML defined no registers, so responding to `qRegisterInfo` afterward
+// trips an assertion. (Fixed in LLDB 19.)
+#[inline(always)]
+pub(crate) fn has_lldb_register_info(target: &(impl Target + ?Sized)) -> bool {
+    target.use_lldb_register_info()
+        && target.use_target_description_xml() != TargetDescriptionXml::ArchOnly
+}
+
 /// Describes the architecture and capabilities of a target which can be
 /// debugged by [`GdbStub`](crate::stub::GdbStub).
 ///
@@ -388,6 +467,9 @@ pub type TargetResult<T, Tgt> = Result<T, TargetError<<Tgt as Target>::Error>>;
 /// various extension traits.
 pub trait Target {
     /// The target's architecture.
+    ///
+    /// See [Picking an `Arch`](crate::arch#picking-an-arch) for where to get
+    /// one!
     type Arch: Arch;
 
     /// A target-specific **fatal** error.
@@ -418,6 +500,7 @@ pub trait Target {
     ///     # type Arch = gdbstub_arch::arm::Armv4t;
     ///     # type Error = ();
     ///     # type Tid = ();
+    ///     # fn arch(&self) -> &Self::Arch { todo!() }
     ///
     ///     fn base_ops(&mut self) -> BaseOps<Self::Arch, Self::Error, Self::Tid> {
     ///         BaseOps::SingleThread(self)
@@ -429,12 +512,12 @@ pub trait Target {
     ///     // ...
     /// #   fn read_registers(
     /// #       &mut self,
-    /// #       regs: &mut gdbstub_arch::arm::reg::ArmCoreRegs,
+    /// #       regs: gdbstub_arch::arm::ArmRegisters<'_>,
     /// #   ) -> TargetResult<(), Self> { todo!() }
     /// #
     /// #   fn write_registers(
     /// #       &mut self,
-    /// #       regs: &gdbstub_arch::arm::reg::ArmCoreRegs
+    /// #       regs: gdbstub_arch::arm::ArmRegisters<'_>,
     /// #   ) -> TargetResult<(), Self> { todo!() }
     /// #
     /// #   fn read_addrs(
@@ -451,6 +534,26 @@ pub trait Target {
     /// }
     /// ```
     fn base_ops(&mut self) -> ext::base::BaseOps<'_, Self::Arch, Self::Error, Self::Tid>;
+
+    /// Return the target's architecture configuration (including any enabled
+    /// extensions).
+    ///
+    /// If the configuration is static, simply return a constant reference:
+    ///
+    /// ```rust,ignore
+    /// // using `gdbstub_arch::x86::X86_64` as an example
+    /// #[inline(always)]
+    /// fn arch(&self) -> &X86_64 {
+    ///     &X86_64 { simd: Simd::Avx, ..X86_64::BASE }
+    /// }
+    /// ```
+    ///
+    /// Otherwise, store it on your target and return a reference to it. The
+    /// configuration must remain unchanged for the duration of a debug session.
+    ///
+    /// _Note:_ Returning a constant produces smaller binaries, since code for
+    /// unused extensions gets optimized out.
+    fn arch(&self) -> &Self::Arch;
 
     /// If the target supports resumption, but hasn't implemented explicit
     /// support for software breakpoints (via
@@ -625,31 +728,43 @@ pub trait Target {
         true
     }
 
-    /// Whether to send a target description XML to the client.
+    /// What to include in the target description XML.
     ///
-    /// Setting this to `false` will override both
-    /// [`Target::support_target_description_xml_override`] and the associated
-    /// [`Arch::target_description_xml`].
+    /// This is how the client finds out about your target's architecture and
+    /// register layout. Defaults to [`TargetDescriptionXml::Full`].
     ///
-    /// _Author's note:_ Having the GDB client autodetect your target's
-    /// architecture and register set is really useful, so unless you're
-    /// _really_ trying to squeeze `gdbstub` onto a particularly
-    /// resource-constrained platform, you may as well leave this enabled.
+    /// _Author's note:_ Having the client autodetect your target's architecture
+    /// and register set is really useful, so unless you're _really_ trying to
+    /// squeeze `gdbstub` onto a particularly resource-constrained platform, you
+    /// may as well leave this as is. If you do change it, make sure to read
+    /// about the trade-offs of [leaving out registers].
+    ///
+    /// [leaving out registers]: TargetDescriptionXml#leaving-out-registers
     #[inline(always)]
-    fn use_target_description_xml(&self) -> bool {
-        true
+    fn use_target_description_xml(&self) -> TargetDescriptionXml {
+        TargetDescriptionXml::Full
     }
 
-    /// (LLDB extension) Whether to send register information to the client.
+    /// (LLDB extension) Whether to send register information via
+    /// `qRegisterInfo`.
     ///
-    /// Setting this to `false` will override both
-    /// [`Target::support_lldb_register_info_override`] and the associated
-    /// [`Arch::lldb_register_info`].
+    /// LLDB uses this as a fallback when it couldn't obtain register
+    /// definitions from `target.xml` (e.g: in an LLDB build without XML
+    /// support).
+    ///
+    /// See the `qRegisterInfo` section of the
+    /// [LLDB docs](https://lldb.llvm.org/resources/lldbgdbremote.html) for more
+    /// details.
+    ///
+    /// Has no effect if [`use_target_description_xml`] returns
+    /// [`TargetDescriptionXml::ArchOnly`].
     ///
     /// _Author's note:_ Having the LLDB client autodetect your target's
     /// register set is really useful, so unless you're _really_ trying to
     /// squeeze `gdbstub` onto a particularly resource-constrained platform, you
     /// may as well leave this enabled.
+    ///
+    /// [`use_target_description_xml`]: Self::use_target_description_xml
     #[inline(always)]
     fn use_lldb_register_info(&self) -> bool {
         true
@@ -741,25 +856,6 @@ pub trait Target {
     /// Support for setting / removing tracepoints.
     #[inline(always)]
     fn support_tracepoints(&mut self) -> Option<ext::tracepoints::TracepointsOps<'_, Self>> {
-        None
-    }
-
-    /// Support for overriding the target description XML specified by
-    /// `Target::Arch`.
-    #[inline(always)]
-    fn support_target_description_xml_override(
-        &mut self,
-    ) -> Option<ext::target_description_xml_override::TargetDescriptionXmlOverrideOps<'_, Self>>
-    {
-        None
-    }
-
-    /// (LLDB extension) Support for overriding the register info specified by
-    /// `Target::Arch`.
-    #[inline(always)]
-    fn support_lldb_register_info_override(
-        &mut self,
-    ) -> Option<ext::lldb_register_info_override::LldbRegisterInfoOverrideOps<'_, Self>> {
         None
     }
 
@@ -876,6 +972,7 @@ macro_rules! impl_dyn_target {
             type Error = E;
             type Tid = Tid;
 
+            __delegate!(fn arch(&self) -> &Self::Arch);
             __delegate!(fn base_ops(&mut self) -> ext::base::BaseOps<'_, Self::Arch, Self::Error, Self::Tid>);
 
             __delegate!(fn guard_rail_implicit_sw_breakpoints(&self) -> bool);
@@ -885,7 +982,7 @@ macro_rules! impl_dyn_target {
             __delegate!(fn use_no_ack_mode(&self) -> bool);
             __delegate!(fn use_resume_stub(&self) -> bool);
             __delegate!(fn use_rle(&self) -> bool);
-            __delegate!(fn use_target_description_xml(&self) -> bool);
+            __delegate!(fn use_target_description_xml(&self) -> TargetDescriptionXml);
             __delegate!(fn use_vfork_stop_reason(&self) -> bool);
             __delegate!(fn use_vforkdone_stop_reason(&self) -> bool);
             __delegate!(fn use_exec_stop_reason(&self) -> bool);
@@ -903,12 +1000,10 @@ macro_rules! impl_dyn_target {
             __delegate_support!(host_io);
             __delegate_support!(libraries);
             __delegate!(fn support_libraries_svr4(&mut self) -> Option<ext::libraries::LibrariesSvr4Ops<'_, Self>>);
-            __delegate_support!(lldb_register_info_override);
             __delegate_support!(memory_map);
             __delegate_support!(monitor_cmd);
             __delegate_support!(process_info);
             __delegate_support!(section_offsets);
-            __delegate_support!(target_description_xml_override);
             __delegate_support!(tracepoints);
             __delegate_support!(wasm);
         }

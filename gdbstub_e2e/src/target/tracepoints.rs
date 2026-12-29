@@ -22,7 +22,7 @@ use gdbstub::target::ext::tracepoints::TracepointSource;
 use gdbstub::target::ext::tracepoints::TracepointSourceOps;
 use gdbstub::target::ext::tracepoints::TracepointStatus;
 use gdbstub::target::ext::tracepoints::Tracepoints;
-use gdbstub_arch::arm::reg::ArmCoreRegs;
+use gdbstub_arch::arm::ArmCore;
 
 struct Definition {
     new: NewTracepoint<u32>,
@@ -32,7 +32,7 @@ struct Definition {
 
 struct Frame {
     tracepoint: Tracepoint,
-    regs: ArmCoreRegs,
+    regs: ArmCore,
 }
 
 #[derive(Default)]
@@ -64,7 +64,7 @@ impl Trace {
     }
 
     /// Registers of the currently selected frame (i.e: following a `tfind`).
-    pub fn selected_regs(&self) -> Option<&ArmCoreRegs> {
+    pub fn selected_regs(&self) -> Option<&ArmCore> {
         Some(&self.frames[self.selected?].regs)
     }
 
@@ -255,8 +255,8 @@ impl Tracepoints for TestTarget {
             FrameRequest::Select(_) => true,
             FrameRequest::AtPC(pc) => f.regs.pc == pc,
             FrameRequest::Hit(tp) => f.tracepoint == tp,
-            FrameRequest::Between(start, end) => (start..=end).contains(&f.regs.pc),
-            FrameRequest::Outside(start, end) => !(start..=end).contains(&f.regs.pc),
+            FrameRequest::Between(start, end) => (start..=end).contains(&f.regs.pc.get()),
+            FrameRequest::Outside(start, end) => !(start..=end).contains(&f.regs.pc.get()),
         };
         // aside from when selecting a specific one, the search starts at the
         // frame following the current one

@@ -467,7 +467,7 @@ use super::GdbStub;
 use super::core_impl::GdbStubImpl;
 use super::core_impl::State;
 use crate::arch::Arch;
-use crate::arch::RegId;
+use crate::arch::Register;
 use crate::common::Signal;
 use crate::conn::Connection;
 use crate::protocol::Packet;
@@ -812,27 +812,26 @@ where
     /// Including these registers is entirely optional*, but can be a useful way
     /// to reduce round trip latency.
     ///
-    /// **Note:** In order to use this method, the Target's [`Arch`]
-    /// implementation MUST implement a valid [`RegId::to_raw_id`]
-    /// implementation. If the method is unimplemented, `gdbstub` will report an
-    /// error.
+    /// `gdbstub` will return an error if `reg` isn't present in
+    /// [`Target::arch`].
     ///
-    /// The iterator yields `(register_number, value_bytes)` pairs that are
-    /// written as expedited registers in the T-packet. Values should be in
-    /// target byte order (typically little-endian).
+    /// ```ignore
+    /// // using `gdbstub_arch::arm::ArmRegister` as an example. `pc` is a `u32`
+    /// reporter.add_reg(ArmRegister::Pc(&mut pc.into()))?
+    /// ```
     ///
     /// \* Though there are known instances where a particular client + arch
     /// combo may _require_ including one or more registers inline with the stop
     /// reply packet. e.g: WASM on LLDB requires reporting the PC.
-    ///
-    /// [`RegId::to_raw_id`]: crate::arch::RegId::to_raw_id
     pub fn add_reg(
         mut self,
-        reg_id: <<T as Target>::Arch as Arch>::RegId,
-        value: &[u8],
+        reg: <<T as Target>::Arch as Arch>::Register<'_>,
     ) -> Result<Self, GdbStubError<T::Error, C::Error>> {
-        let reg = reg_id.to_raw_id().ok_or(InternalError::MissingToRawId)?;
-        self.res.write_num(reg);
+        let (num, value) = (reg.num(), reg.as_bytes());
+        if self.target.arch().register_size(num) != Some(value.len()) {
+            return Err(InternalError::InvalidRegister.into());
+        }
+        self.res.write_num(num);
         self.res.write_str(":");
         self.res.write_hex_buf(value);
         self.res.write_str(";");
@@ -1308,25 +1307,26 @@ macro_rules! __doctest_target {
     };
     (@impl $name:ident) => {
         mod __doctest_arch {
-            #[derive(Default, Debug, Clone, PartialEq)]
-            pub struct Regs;
-            impl $crate::arch::Registers for Regs {
-                type ProgramCounter = u32;
-                fn pc(&self) -> u32 {
-                    0
-                }
-                fn gdb_serialize(&self, _: impl FnMut(Option<u8>)) {}
-                fn gdb_deserialize(&mut self, _: &[u8]) -> Result<(), ()> {
-                    Ok(())
-                }
-            }
-
-            pub enum Arch {}
+            pub struct Arch;
             impl $crate::arch::Arch for Arch {
                 type Usize = u32;
-                type Registers = Regs;
+                type Registers<'a> = &'a mut [u8];
+                type Register<'a> = (u16, &'a mut [u8]);
                 type BreakpointKind = usize;
-                type RegId = ();
+                fn architecture(&self) -> Option<&str> {
+                    None
+                }
+                fn describe_registers(&self, _: &mut $crate::arch::RegisterTable<'_>) {}
+                fn view_registers<'a>(&self, buf: &'a mut [u8]) -> Option<&'a mut [u8]> {
+                    Some(buf)
+                }
+                fn view_register<'a>(
+                    &self,
+                    num: u16,
+                    buf: &'a mut [u8],
+                ) -> Option<(u16, &'a mut [u8])> {
+                    Some((num, buf))
+                }
             }
         }
 
@@ -1341,6 +1341,10 @@ macro_rules! __doctest_target {
                 $crate::target::ext::base::BaseOps::SingleThread(self)
             }
 
+            fn arch(&self) -> &Self::Arch {
+                &__doctest_arch::Arch
+            }
+
             fn support_breakpoints(
                 &mut self,
             ) -> Option<$crate::target::ext::breakpoints::BreakpointsOps<'_, Self>> {
@@ -1349,16 +1353,10 @@ macro_rules! __doctest_target {
         }
 
         impl $crate::target::ext::base::singlethread::SingleThreadBase for $name {
-            fn read_registers(
-                &mut self,
-                _: &mut __doctest_arch::Regs,
-            ) -> $crate::target::TargetResult<(), Self> {
+            fn read_registers(&mut self, _: &mut [u8]) -> $crate::target::TargetResult<(), Self> {
                 Ok(())
             }
-            fn write_registers(
-                &mut self,
-                _: &__doctest_arch::Regs,
-            ) -> $crate::target::TargetResult<(), Self> {
+            fn write_registers(&mut self, _: &mut [u8]) -> $crate::target::TargetResult<(), Self> {
                 Ok(())
             }
             fn read_addrs(

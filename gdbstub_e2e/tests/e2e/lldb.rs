@@ -8,7 +8,7 @@ fn config() -> Config {
         guest: true,
         host_info: true,
         process_info: true,
-        ..Config::lldb()
+        ..Default::default()
     }
 }
 
@@ -22,7 +22,7 @@ fn registers() {
         s,
         "
         > register write r3 0x1234
-        @ write_register(tid=1, Gpr(3), 0x1234)
+        @ write_register(tid=1, r3, 0x1234)
         > register read r3
         r3 = 0x00001234
         > register read r4
@@ -151,7 +151,7 @@ fn threads() {
         s,
         "
         > register write r3 0x55
-        @ write_register(tid=2, Gpr(3), 0x55)
+        @ write_register(tid=2, r3, 0x55)
         > thread select 3
         "
     );
@@ -240,32 +240,14 @@ fn kill_in_extended_mode() {
     cmd!(s, "process kill").calls(&["kill(None)"]);
 }
 
-/// Registers can also be described with a target XML.
+/// What LLDB does when it was built without support for XML.
 #[test]
-fn target_xml() {
+fn register_info() {
     let mut s = Session::lldb(Config {
-        guest: true,
-        target_xml: Some(vec![(
-            "target.xml",
-            r#"<target version="1.0">
-                <architecture>armv4t</architecture>
-                <feature name="org.gnu.gdb.arm.core">
-                    <reg name="r0" bitsize="32"/><reg name="r1" bitsize="32"/>
-                    <reg name="r2" bitsize="32"/><reg name="r3" bitsize="32"/>
-                    <reg name="r4" bitsize="32"/><reg name="r5" bitsize="32"/>
-                    <reg name="r6" bitsize="32"/><reg name="r7" bitsize="32"/>
-                    <reg name="r8" bitsize="32"/><reg name="r9" bitsize="32"/>
-                    <reg name="r10" bitsize="32"/><reg name="r11" bitsize="32"/>
-                    <reg name="r12" bitsize="32"/><reg name="sp" bitsize="32" generic="sp"/>
-                    <reg name="lr" bitsize="32" generic="ra"/>
-                    <reg name="pc" bitsize="32" generic="pc"/>
-                    <reg name="cpsr" bitsize="32" regnum="25" offset="164"/>
-                </feature>
-            </target>"#,
-        )]),
-        ..Default::default()
+        lldb_register_info: true,
+        ..config()
     });
     assert_eq!(s.eval("$r3"), 0x10103);
     assert_eq!(s.eval("$cpsr"), 0x10);
-    cmd!(s, "register write r3 0x55").calls(&["write_register(tid=1, Gpr(3), 0x55)"]);
+    cmd!(s, "register write r3 0x55").calls(&["write_register(tid=1, r3, 0x55)"]);
 }

@@ -14,6 +14,8 @@ use gdbstub::target::ext::base::multithread::MultiThreadBase;
 use gdbstub::target::ext::base::multithread::MultiThreadResume;
 use gdbstub::target::ext::breakpoints::WatchKind;
 use gdbstub::target::ext::thread_extra_info::ThreadExtraInfoWriter;
+use gdbstub_arch::arm::ArmRegisters;
+use gdbstub_arch::arm::Armv4t;
 use std::fmt::Write;
 
 pub fn cpuid_to_tid(id: CpuId) -> Tid {
@@ -32,9 +34,14 @@ fn tid_to_cpuid(tid: Tid) -> Result<CpuId, &'static str> {
 }
 
 impl Target for Emu {
-    type Arch = gdbstub_arch::arm::Armv4t;
+    type Arch = Armv4t;
     type Error = &'static str;
     type Tid = gdbstub::common::Tid;
+
+    #[inline(always)]
+    fn arch(&self) -> &Armv4t {
+        &Armv4t
+    }
 
     #[inline(always)]
     fn base_ops(&mut self) -> target::ext::base::BaseOps<'_, Self::Arch, Self::Error, Self::Tid> {
@@ -50,44 +57,36 @@ impl Target for Emu {
 }
 
 impl MultiThreadBase for Emu {
-    fn read_registers(
-        &mut self,
-        regs: &mut gdbstub_arch::arm::reg::ArmCoreRegs,
-        tid: Tid,
-    ) -> TargetResult<(), Self> {
+    fn read_registers(&mut self, regs: ArmRegisters<'_>, tid: Tid) -> TargetResult<(), Self> {
         let id = tid_to_cpuid(tid).map_err(TargetError::Fatal)?;
         let cpu = &mut self.machine.cpus[id as usize];
 
         let mode = cpu.mode();
 
-        for (i, reg) in regs.r.iter_mut().enumerate() {
-            *reg = cpu.reg_get(mode, i as u8);
+        for (i, reg) in regs.core.r.iter_mut().enumerate() {
+            reg.set(cpu.reg_get(mode, i as u8));
         }
-        regs.sp = cpu.reg_get(mode, reg::SP);
-        regs.lr = cpu.reg_get(mode, reg::LR);
-        regs.pc = cpu.reg_get(mode, reg::PC);
-        regs.cpsr = cpu.reg_get(mode, reg::CPSR);
+        regs.core.sp.set(cpu.reg_get(mode, reg::SP));
+        regs.core.lr.set(cpu.reg_get(mode, reg::LR));
+        regs.core.pc.set(cpu.reg_get(mode, reg::PC));
+        regs.core.cpsr.set(cpu.reg_get(mode, reg::CPSR));
 
         Ok(())
     }
 
-    fn write_registers(
-        &mut self,
-        regs: &gdbstub_arch::arm::reg::ArmCoreRegs,
-        tid: Tid,
-    ) -> TargetResult<(), Self> {
+    fn write_registers(&mut self, regs: ArmRegisters<'_>, tid: Tid) -> TargetResult<(), Self> {
         let id = tid_to_cpuid(tid).map_err(TargetError::Fatal)?;
         let cpu = &mut self.machine.cpus[id as usize];
 
         let mode = cpu.mode();
 
-        for i in 0..13 {
-            cpu.reg_set(mode, i, regs.r[i as usize]);
+        for (i, reg) in regs.core.r.iter().enumerate() {
+            cpu.reg_set(mode, i as u8, reg.get());
         }
-        cpu.reg_set(mode, reg::SP, regs.sp);
-        cpu.reg_set(mode, reg::LR, regs.lr);
-        cpu.reg_set(mode, reg::PC, regs.pc);
-        cpu.reg_set(mode, reg::CPSR, regs.cpsr);
+        cpu.reg_set(mode, reg::SP, regs.core.sp.get());
+        cpu.reg_set(mode, reg::LR, regs.core.lr.get());
+        cpu.reg_set(mode, reg::PC, regs.core.pc.get());
+        cpu.reg_set(mode, reg::CPSR, regs.core.cpsr.get());
 
         Ok(())
     }

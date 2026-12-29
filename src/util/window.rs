@@ -87,15 +87,6 @@ impl<'a> Window<'a> {
             None => (self.buf, true),
         }
     }
-
-    /// Equivalent to `write(data)` followed by `finish()`, without copying.
-    pub fn slice(self, data: &[u8]) -> (&[u8], bool) {
-        let data = data.get(self.offset..).unwrap_or_default();
-        match data.get(..self.buf.len()) {
-            Some(window) => (window, window.len() != data.len()),
-            None => (data, false),
-        }
-    }
 }
 
 #[cfg(test)]

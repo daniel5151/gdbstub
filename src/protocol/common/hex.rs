@@ -9,9 +9,6 @@ pub enum DecodeHexError {
 
 /// Decode a GDB hex string into the specified integer.
 ///
-/// GDB hex strings may include "xx", which represent "missing" data. This
-/// method simply treats "xx" as 0x00.
-///
 /// _Note:_ values larger than 64 bits are rejected with `Overflow`, even if `I`
 /// is wider (neither GDB nor LLDB supports >64-bit addresses).
 #[inline]
@@ -64,12 +61,11 @@ fn ascii2byte(c: u8) -> Option<u8> {
         b'0'..=b'9' => Some(c - b'0'),
         b'a'..=b'f' => Some(c - b'a' + 10),
         b'A'..=b'F' => Some(c - b'A' + 10),
-        b'x' | b'X' => Some(0),
         _ => None,
     }
 }
 
-/// Check if the byte `c` is a valid GDB hex digit `[0-9a-fA-FxX]`
+/// Check if the byte `c` is a valid GDB hex digit `[0-9a-fA-F]`
 #[inline]
 pub fn is_hex(c: u8) -> bool {
     #[allow(clippy::match_like_matches_macro)] // mirror ascii2byte
@@ -77,16 +73,13 @@ pub fn is_hex(c: u8) -> bool {
         b'0'..=b'9' => true,
         b'a'..=b'f' => true,
         b'A'..=b'F' => true,
-        b'x' | b'X' => true,
         _ => false,
     }
 }
 
 /// Decode a GDB hex string into a byte slice _in place_.
 ///
-/// GDB hex strings may include "xx", which represent "missing" data. This
-/// method simply treats "xx" as 0x00.
-// TODO: maybe don't blindly translate "xx" as 0x00?
+/// Fails if the string includes "xx" (i.e: "missing" data).
 #[cfg(not(feature = "paranoid_unsafe"))]
 pub fn decode_hex_buf(base_buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufError> {
     use DecodeHexBufError::*;
@@ -154,9 +147,7 @@ pub fn decode_hex_buf(base_buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufErro
 
 /// Decode a GDB hex string into a byte slice _in place_.
 ///
-/// GDB hex strings may include "xx", which represent "missing" data. This
-/// method simply treats "xx" as 0x00.
-// TODO: maybe don't blindly translate "xx" as 0x00?
+/// Fails if the string includes "xx" (i.e: "missing" data).
 #[cfg(feature = "paranoid_unsafe")]
 pub fn decode_hex_buf(base_buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufError> {
     use DecodeHexBufError::*;
@@ -199,6 +190,28 @@ pub fn decode_bin_buf(buf: &mut [u8]) -> Option<&mut [u8]> {
     }
 
     Some(buf)
+}
+
+/// Unused high bit on ASCII hex digits, repurposed as a scratch flag during
+/// in-place decoding.
+pub const MARK: u8 = 0x80;
+
+/// Variant of [`decode_hex_buf`] that ignores [`MARK`] bits.
+///
+/// Overwrites the first `len` bytes of `buf` with the decoded bytes, leaving
+/// the rest of `buf` untouched.
+pub fn decode_marked_hex_buf(buf: &mut [u8], len: usize) -> Result<(), DecodeHexBufError> {
+    let digit = |buf: &[u8], i: usize| {
+        let c = buf.get(i).ok_or(DecodeHexBufError::NotAscii)?;
+        ascii2byte(*c & !MARK).ok_or(DecodeHexBufError::NotAscii)
+    };
+    for i in 0..len {
+        let val = digit(buf, i * 2)? << 4 | digit(buf, i * 2 + 1)?;
+        if let Some(b) = buf.get_mut(i) {
+            *b = val;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

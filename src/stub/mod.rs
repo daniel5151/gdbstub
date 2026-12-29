@@ -172,10 +172,17 @@ pub mod run_blocking {
     }
 }
 
+/// Default size for heap-allocated packet buffers (grown if the target needs
+/// more).
+#[cfg(feature = "alloc")]
+const DEFAULT_PACKET_BUFFER_SIZE: usize = 4096;
+
 /// Debug a [`Target`] using the GDB Remote Serial Protocol over a given
 /// [`Connection`].
 pub struct GdbStub<'a, T: Target, C: Connection> {
     conn: C,
+    /// An empty `Owned` buffer gets sized for the target in
+    /// `run_state_machine`.
     packet_buffer: ManagedSlice<'a, u8>,
     inner: core_impl::GdbStubImpl<T, C>,
 }
@@ -294,6 +301,24 @@ impl<'a, T: Target, C: Connection> GdbStub<'a, T, C> {
             if !support_software_breakpoints && !target.guard_rail_implicit_sw_breakpoints() {
                 return Err(InternalError::ImplicitSwBreakpoints.into());
             }
+        }
+
+        // Debuggers may send `G` even when `P` is supported (e.g: LLDB after an
+        // inferior call), so auto-sized buffers always leave room for bulk
+        // writes.
+        #[cfg(feature = "alloc")]
+        if let ManagedSlice::Owned(buf) = &mut self.packet_buffer
+            && buf.is_empty()
+        {
+            let size = core_impl::required_packet_buffer_size(target, true);
+            let size = size.max(DEFAULT_PACKET_BUFFER_SIZE).next_power_of_two();
+            buf.resize(size, 0);
+        }
+
+        // Check if the target's registers fit into the packet buffer
+        let size = core_impl::required_packet_buffer_size(target, false);
+        if self.packet_buffer.len() < size {
+            return Err(InternalError::PacketBufferTooSmall(size).into());
         }
 
         // Perform any connection initialization

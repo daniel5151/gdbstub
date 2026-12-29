@@ -39,7 +39,7 @@ fn registers_are_per_thread() {
         "
         > thread 2
         > set $r3 = 0x55
-        @ write_register(tid=2, Gpr(3), 0x55)
+        @ write_register(tid=2, r3, 0x55)
         > flushregs
         "
     );

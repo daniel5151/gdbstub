@@ -9,7 +9,7 @@ Several GDB RSP packets boil down to "serve an XML document": memory maps, both 
 - Compared to `write!` + the old `(offset, length, buf)` API, this saves 2.3-3.1 KB of binary size.
 - Targets serving pre-built static XML pay at most ~100 bytes over the old API, regardless of how many `qXfer` extensions they enable.
 - When collecting the underlying data is expensive, `XmlCache` caches the rendered document across chunks and queries.
-- Generating target description XML (`target.xml`) programmatically isn't worth the complexity — a stripped static string is just as small.
+- Generating target description XML (`target.xml`) programmatically doesn't save any space on its own — a stripped static string is just as small. (It has since become worth it for other reasons. See [register_table_exploration.md](register_table_exploration.md).)
 
 ## Context: Why This Seemed Tricky at First
 
@@ -210,6 +210,8 @@ Note that `AuxvWriter::entry` takes two `[u8; N]` byte arrays rather than `Arch:
 
 ## Target Description XML (`target.xml`)
 
+> _Update:_ `target.xml` is now generated from the same table that everything else about registers is derived from. See [register_table_exploration.md](register_table_exploration.md). The rest of this section describes how things looked before that.
+
 Because LLDB requires every register to be listed explicitly ([#148](https://github.com/daniel5151/gdbstub/issues/148)), target descriptions can grow fairly large (e.g: `rv32i.xml` is ~2 KB). We tested generating `target.xml` from a register table using a prototype `TargetXml` builder (`feature` + `register` methods):
 
 | Approach                              | `thumbv7m` | `riscv32imc` | `x86_64` |
@@ -225,7 +227,7 @@ At best, a builder only ties a minified static string — while falling far shor
 
 ### Uppercase register names in LLDB
 
-LLDB fails to recognize the program counter if a target description names it `PC` instead of `pc` ([#155](https://github.com/daniel5151/gdbstub/issues/155)). Automatically lowercasing names or warning inside `gdbstub` would be wrong, since uppercase register names are valid (e.g: AArch64 system registers). Instead, adding `generic="pc"` (e.g: `<reg name="PC" generic="pc" .../>`) tells LLDB 18 the register's role while GDB ignores the attribute. This is now documented on `Arch::target_description_xml`.
+LLDB fails to recognize the program counter if a target description names it `PC` instead of `pc` ([#155](https://github.com/daniel5151/gdbstub/issues/155)). Automatically lowercasing names or warning inside `gdbstub` would be wrong, since uppercase register names are valid (e.g: AArch64 system registers). Instead, adding `generic="pc"` (e.g: `<reg name="PC" generic="pc" .../>`) tells LLDB 18 the register's role while GDB ignores the attribute (exposed via `Regs::with_role`).
 
 ## Takeaways
 

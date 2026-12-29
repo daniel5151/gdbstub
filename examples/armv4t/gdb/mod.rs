@@ -3,15 +3,24 @@ use crate::emu::ExecMode;
 use armv4t_emu::Memory;
 use armv4t_emu::reg;
 use armv4t_machine::Action;
-use core::convert::TryInto;
+use gdbstub::arch::typed::u32_le;
 use gdbstub::common::Signal;
 use gdbstub::target;
 use gdbstub::target::Target;
 use gdbstub::target::TargetError;
 use gdbstub::target::TargetResult;
+use gdbstub::target::ext::base::single_register_access::Availability;
+use gdbstub::target::ext::base::single_register_access::SingleRegisterAccess;
 use gdbstub::target::ext::base::singlethread::SingleThreadBase;
 use gdbstub::target::ext::base::singlethread::SingleThreadResume;
-use gdbstub_arch::arm::reg::id::ArmCoreRegId;
+use gdbstub::target::ext::base::unavailable_registers::RegisterSet;
+use gdbstub::target::ext::base::unavailable_registers::UnavailableRegisters;
+use gdbstub_arch::arm::ArmRegister;
+
+use self::custom_arch::CustomRegister;
+use self::custom_arch::CustomRegisters;
+use self::custom_arch::ExtensionRegister;
+use self::custom_arch::PseudoRegister;
 
 // Additional GDB extensions
 
@@ -23,22 +32,20 @@ mod extended_mode;
 mod flash;
 mod host_io;
 mod libraries;
-mod lldb_register_info_override;
 mod memory_map;
 mod monitor_cmd;
 mod section_offsets;
-mod target_description_xml_override;
 pub(crate) mod tracepoints;
 
-/// Turn a `ArmCoreRegId` into an internal register number of `armv4t_emu`.
-fn cpu_reg_id(id: ArmCoreRegId) -> Option<u8> {
-    match id {
-        ArmCoreRegId::Gpr(i) => Some(i),
-        ArmCoreRegId::Sp => Some(reg::SP),
-        ArmCoreRegId::Lr => Some(reg::LR),
-        ArmCoreRegId::Pc => Some(reg::PC),
-        ArmCoreRegId::Cpsr => Some(reg::CPSR),
-        _ => None,
+/// Map an `ArmRegister` to an internal `armv4t_emu` register index and its
+/// value reference.
+fn cpu_reg(reg: ArmRegister<'_>) -> (u8, &mut u32_le) {
+    match reg {
+        ArmRegister::R(i, val) => (i.get(), val),
+        ArmRegister::Sp(val) => (reg::SP, val),
+        ArmRegister::Lr(val) => (reg::LR, val),
+        ArmRegister::Pc(val) => (reg::PC, val),
+        ArmRegister::Cpsr(val) => (reg::CPSR, val),
     }
 }
 
@@ -48,10 +55,8 @@ impl Target for Emu {
     // module at the bottom of this file.
     //
     // unless you're working with a particularly funky architecture that uses
-    // custom registers, you should probably stick to using the simple
-    // `target.xml` implementations from the `gdbstub_arch` repo (i.e:
-    // `target.xml` files that only specify the <architecture> and <feature>s of
-    // the arch, instead of listing out all the registers out manually).
+    // custom registers, you should probably stick to using one of the
+    // implementations from `gdbstub_arch`.
     type Arch = custom_arch::Armv4tCustom;
     type Error = &'static str;
     type Tid = ();
@@ -60,6 +65,11 @@ impl Target for Emu {
     // Always remember to annotate IDET enable methods with `inline(always)`!
     // Without this annotation, LLVM might fail to dead-code-eliminate nested
     // IDET implementations, resulting in unnecessary binary bloat.
+
+    #[inline(always)]
+    fn arch(&self) -> &custom_arch::Armv4tCustom {
+        &custom_arch::Armv4tCustom
+    }
 
     #[inline(always)]
     fn base_ops(&mut self) -> target::ext::base::BaseOps<'_, Self::Arch, Self::Error, Self::Tid> {
@@ -89,23 +99,6 @@ impl Target for Emu {
     fn support_section_offsets(
         &mut self,
     ) -> Option<target::ext::section_offsets::SectionOffsetsOps<'_, Self>> {
-        Some(self)
-    }
-
-    #[inline(always)]
-    fn support_target_description_xml_override(
-        &mut self,
-    ) -> Option<
-        target::ext::target_description_xml_override::TargetDescriptionXmlOverrideOps<'_, Self>,
-    > {
-        Some(self)
-    }
-
-    #[inline(always)]
-    fn support_lldb_register_info_override(
-        &mut self,
-    ) -> Option<target::ext::lldb_register_info_override::LldbRegisterInfoOverrideOps<'_, Self>>
-    {
         Some(self)
     }
 
@@ -162,10 +155,7 @@ impl Target for Emu {
 }
 
 impl SingleThreadBase for Emu {
-    fn read_registers(
-        &mut self,
-        regs: &mut custom_arch::ArmCoreRegsCustom,
-    ) -> TargetResult<(), Self> {
+    fn read_registers(&mut self, regs: custom_arch::CustomRegisters<'_>) -> TargetResult<(), Self> {
         // if we selected a frame from a tracepoint, return registers from that
         // snapshot
         let cpu = self
@@ -176,19 +166,22 @@ impl SingleThreadBase for Emu {
         let mode = cpu.mode();
 
         for (i, reg) in regs.core.r.iter_mut().enumerate() {
-            *reg = cpu.reg_get(mode, i as u8);
+            reg.set(cpu.reg_get(mode, i as u8));
         }
-        regs.core.sp = cpu.reg_get(mode, reg::SP);
-        regs.core.lr = cpu.reg_get(mode, reg::LR);
-        regs.core.pc = cpu.reg_get(mode, reg::PC);
-        regs.core.cpsr = cpu.reg_get(mode, reg::CPSR);
+        regs.core.sp.set(cpu.reg_get(mode, reg::SP));
+        regs.core.lr.set(cpu.reg_get(mode, reg::LR));
+        regs.core.pc.set(cpu.reg_get(mode, reg::PC));
+        regs.core.cpsr.set(cpu.reg_get(mode, reg::CPSR));
 
-        regs.custom = self.custom_reg;
+        regs.extension.custom.set(self.custom_reg);
 
         Ok(())
     }
 
-    fn write_registers(&mut self, regs: &custom_arch::ArmCoreRegsCustom) -> TargetResult<(), Self> {
+    fn write_registers(
+        &mut self,
+        regs: custom_arch::CustomRegisters<'_>,
+    ) -> TargetResult<(), Self> {
         if self.selected_frame.is_some() {
             // we can't modify registers in a tracepoint frame
             return Err(TargetError::NonFatal);
@@ -196,15 +189,15 @@ impl SingleThreadBase for Emu {
         let cpu = &mut self.machine.cpus[0];
         let mode = cpu.mode();
 
-        for i in 0..13 {
-            cpu.reg_set(mode, i, regs.core.r[i as usize]);
+        for (i, reg) in regs.core.r.iter().enumerate() {
+            cpu.reg_set(mode, i as u8, reg.get());
         }
-        cpu.reg_set(mode, reg::SP, regs.core.sp);
-        cpu.reg_set(mode, reg::LR, regs.core.lr);
-        cpu.reg_set(mode, reg::PC, regs.core.pc);
-        cpu.reg_set(mode, reg::CPSR, regs.core.cpsr);
+        cpu.reg_set(mode, reg::SP, regs.core.sp.get());
+        cpu.reg_set(mode, reg::LR, regs.core.lr.get());
+        cpu.reg_set(mode, reg::PC, regs.core.pc.get());
+        cpu.reg_set(mode, reg::CPSR, regs.core.cpsr.get());
 
-        self.custom_reg = regs.custom;
+        self.custom_reg = regs.extension.custom.get();
 
         Ok(())
     }
@@ -213,6 +206,13 @@ impl SingleThreadBase for Emu {
     fn support_single_register_access(
         &mut self,
     ) -> Option<target::ext::base::single_register_access::SingleRegisterAccessOps<'_, Self>> {
+        Some(self)
+    }
+
+    #[inline(always)]
+    fn support_unavailable_registers(
+        &mut self,
+    ) -> Option<target::ext::base::unavailable_registers::UnavailableRegistersOps<'_, Self>> {
         Some(self)
     }
 
@@ -319,70 +319,64 @@ impl target::ext::base::singlethread::SingleThreadSingleStep for Emu {
     }
 }
 
-impl target::ext::base::single_register_access::SingleRegisterAccess for Emu {
+impl SingleRegisterAccess for Emu {
     fn read_register(
         &mut self,
         _tid: (),
-        reg_id: custom_arch::ArmCoreRegIdCustom,
-        buf: &mut [u8],
-    ) -> TargetResult<usize, Self> {
-        match reg_id {
-            custom_arch::ArmCoreRegIdCustom::Core(reg_id) => {
-                if let Some(i) = cpu_reg_id(reg_id) {
-                    let cpu = &self.machine.cpus[0];
-                    let w = cpu.reg_get(cpu.mode(), i);
-                    buf.copy_from_slice(&w.to_le_bytes());
-                    Ok(buf.len())
-                } else {
-                    Err(().into())
-                }
+        reg: CustomRegister<'_>,
+    ) -> TargetResult<Availability, Self> {
+        match reg {
+            CustomRegister::Core(reg) => {
+                let cpu = &self.machine.cpus[0];
+                let (id, val) = cpu_reg(reg);
+                val.set(cpu.reg_get(cpu.mode(), id));
             }
-            custom_arch::ArmCoreRegIdCustom::Custom => {
-                buf.copy_from_slice(&self.custom_reg.to_le_bytes());
-                Ok(buf.len())
+            CustomRegister::Extension(ExtensionRegister::Custom(val)) => val.set(self.custom_reg),
+            CustomRegister::Pseudo(PseudoRegister::Time(val)) => val.set(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis() as u32,
+            ),
+            CustomRegister::Pseudo(PseudoRegister::Unavailable(_)) => {
+                return Ok(Availability::Unavailable);
             }
-            custom_arch::ArmCoreRegIdCustom::Time => {
-                buf.copy_from_slice(
-                    &(std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_millis() as u32)
-                        .to_le_bytes(),
-                );
-                Ok(buf.len())
-            }
-            custom_arch::ArmCoreRegIdCustom::Unavailable => Ok(0),
         }
+        Ok(Availability::Available)
     }
 
-    fn write_register(
-        &mut self,
-        _tid: (),
-        reg_id: custom_arch::ArmCoreRegIdCustom,
-        val: &[u8],
-    ) -> TargetResult<(), Self> {
-        let w = u32::from_le_bytes(
-            val.try_into()
-                .map_err(|_| TargetError::Fatal("invalid data"))?,
-        );
-        match reg_id {
-            custom_arch::ArmCoreRegIdCustom::Core(reg_id) => {
-                if let Some(i) = cpu_reg_id(reg_id) {
-                    let cpu = &mut self.machine.cpus[0];
-                    cpu.reg_set(cpu.mode(), i, w);
-                    Ok(())
-                } else {
-                    Err(().into())
-                }
+    fn write_register(&mut self, _tid: (), reg: CustomRegister<'_>) -> TargetResult<(), Self> {
+        match reg {
+            CustomRegister::Core(reg) => {
+                let cpu = &mut self.machine.cpus[0];
+                let (id, val) = cpu_reg(reg);
+                cpu.reg_set(cpu.mode(), id, val.get());
             }
-            custom_arch::ArmCoreRegIdCustom::Custom => {
-                self.custom_reg = w;
-                Ok(())
+            CustomRegister::Extension(ExtensionRegister::Custom(val)) => {
+                self.custom_reg = val.get()
             }
             // ignore writes
-            custom_arch::ArmCoreRegIdCustom::Unavailable
-            | custom_arch::ArmCoreRegIdCustom::Time => Ok(()),
+            CustomRegister::Pseudo(PseudoRegister::Time(_)) => {}
+            CustomRegister::Pseudo(PseudoRegister::Unavailable(_)) => {
+                return Err(TargetError::NonFatal);
+            }
         }
+        Ok(())
+    }
+}
+
+impl UnavailableRegisters for Emu {
+    fn read_some_registers(
+        &mut self,
+        regs: CustomRegisters<'_>,
+        unavailable: &mut RegisterSet<'_>,
+        _tid: (),
+    ) -> TargetResult<(), Self> {
+        // snapshots taken by tracepoints don't include this one
+        if self.selected_frame.is_some() {
+            unavailable.insert(&regs.extension.custom);
+        }
+        self.read_registers(regs)
     }
 }
 
@@ -408,221 +402,62 @@ impl target::ext::base::singlethread::SingleThreadRangeStepping for Emu {
 }
 
 mod custom_arch {
-    use core::num::NonZeroUsize;
-    use gdbstub::arch::Arch;
-    use gdbstub::arch::RegId;
-    use gdbstub::arch::Registers;
-    use gdbstub::arch::lldb::Encoding;
-    use gdbstub::arch::lldb::Format;
-    use gdbstub::arch::lldb::Generic;
-    use gdbstub::arch::lldb::Register;
-    use gdbstub::arch::lldb::RegisterInfo;
+    use gdbstub::arch::Type;
+    use gdbstub::arch::typed::OnDemandBlock;
+    use gdbstub::arch::typed::RegisterView;
+    use gdbstub::arch::typed::TypedArch;
+    use gdbstub::arch::typed::registers;
+    use gdbstub::arch::typed::u32_le;
     use gdbstub_arch::arm::ArmBreakpointKind;
-    use gdbstub_arch::arm::reg::ArmCoreRegs;
-    use gdbstub_arch::arm::reg::id::ArmCoreRegId;
+    use gdbstub_arch::arm::ArmCore;
+    use gdbstub_arch::arm::ArmCoreRegister;
+    use gdbstub_arch::arm::Armv4t;
 
-    /// Implements `Arch` for ARMv4T
-    pub enum Armv4tCustom {}
+    /// ARMv4T + a few custom pseudo-registers for demonstration.
+    pub struct Armv4tCustom;
 
-    #[derive(Debug, Default, Clone, Eq, PartialEq)]
-    pub struct ArmCoreRegsCustom {
-        pub core: ArmCoreRegs,
-        pub custom: u32,
+    #[registers(feature = "custom-armv4t-extension")]
+    pub struct Extension {
+        /// maps to a simple scratch register within the emulator. the GDB
+        /// client can read the register using `p $custom` and set it using
+        /// `set $custom=1337`
+        #[reg(num = 26, type = Type::U32)]
+        pub custom: u32_le,
     }
 
-    impl Registers for ArmCoreRegsCustom {
-        type ProgramCounter = u32;
-
-        fn pc(&self) -> Self::ProgramCounter {
-            self.core.pc
-        }
-
-        fn gdb_serialize(&self, mut write_byte: impl FnMut(Option<u8>)) {
-            self.core.gdb_serialize(&mut write_byte);
-
-            macro_rules! write_bytes {
-                ($bytes:expr) => {
-                    for b in $bytes {
-                        write_byte(Some(*b))
-                    }
-                };
-            }
-
-            write_bytes!(&self.custom.to_le_bytes());
-        }
-
-        fn gdb_deserialize(&mut self, bytes: &[u8]) -> Result<(), ()> {
-            // reject a partial register at the end
-            if !bytes.len().is_multiple_of(4) {
-                return Err(());
-            }
-
-            let mut regs = bytes.as_chunks().0.iter().map(|c| u32::from_le_bytes(*c));
-
-            // copied from ArmCoreRegs
-            {
-                for reg in self.core.r.iter_mut() {
-                    *reg = regs.next().ok_or(())?
-                }
-                self.core.sp = regs.next().ok_or(())?;
-                self.core.lr = regs.next().ok_or(())?;
-                self.core.pc = regs.next().ok_or(())?;
-
-                // Floating point registers (unused)
-                for _ in 0..25 {
-                    regs.next().ok_or(())?;
-                }
-
-                self.core.cpsr = regs.next().ok_or(())?;
-            }
-
-            self.custom = regs.next().ok_or(())?;
-
-            if regs.next().is_some() {
-                return Err(());
-            }
-
-            Ok(())
-        }
+    /// On-demand pseudo-registers (accessed one at a time via
+    /// `SingleRegisterAccess`, rather than being part of `read_registers`)
+    #[registers(feature = "custom-armv4t-pseudo")]
+    pub struct Pseudo {
+        /// pseudo-register that returns the current time when read.
+        #[reg(num = 27, type = Type::U32)]
+        time: u32_le,
+        /// pseudo-register that is always unavailable.
+        ///
+        /// it is supposed to be shown by the GDB client as "<unavailable>".
+        #[reg(type = Type::U32)]
+        unavailable: u32_le,
     }
 
-    #[derive(Debug)]
-    pub enum ArmCoreRegIdCustom {
-        Core(ArmCoreRegId),
-        Custom,
-        // not sent as part of `struct ArmCoreRegsCustom`, and only accessible
-        // via the single register read/write functions
-        Time,
-        /// This pseudo-register is valid but never available
-        Unavailable,
+    #[derive(RegisterView)]
+    pub struct CustomRegisters<'a> {
+        pub core: &'a mut ArmCore,
+        pub extension: &'a mut Extension,
+        pseudo: OnDemandBlock<Pseudo>,
     }
 
-    impl RegId for ArmCoreRegIdCustom {
-        fn from_raw_id(id: usize) -> Option<(Self, Option<NonZeroUsize>)> {
-            let reg = match id {
-                26 => Self::Custom,
-                27 => Self::Time,
-                28 => Self::Unavailable,
-                _ => {
-                    let (reg, size) = ArmCoreRegId::from_raw_id(id)?;
-                    return Some((Self::Core(reg), size));
-                }
-            };
-            Some((reg, Some(NonZeroUsize::new(4)?)))
-        }
-    }
-
-    impl Arch for Armv4tCustom {
+    impl TypedArch for Armv4tCustom {
         type Usize = u32;
-        type Registers = ArmCoreRegsCustom;
-        type RegId = ArmCoreRegIdCustom;
+        type Registers<'a> = CustomRegisters<'a>;
         type BreakpointKind = ArmBreakpointKind;
 
-        // for _purely demonstrative purposes_, i'll return dummy data from this
-        // function, as it will be overwritten by TargetDescriptionXmlOverride.
-        //
-        // See `examples/armv4t/gdb/target_description_xml_override.rs`
-        //
-        // in an actual implementation, you'll want to return an actual string
-        // here!
-        fn target_description_xml() -> Option<&'static str> {
-            Some("never gets returned")
+        fn architecture(&self) -> Option<&str> {
+            Armv4t.architecture()
         }
+    }
 
-        // (LLDB extension)
-        //
-        // for _purely demonstrative purposes_, even though this provides a
-        // working example, it will get overwritten by RegisterInfoOverride.
-        //
-        // See `examples/armv4t/gdb/register_info_override.rs`
-        fn lldb_register_info(reg_id: usize) -> Option<RegisterInfo<'static>> {
-            match ArmCoreRegIdCustom::from_raw_id(reg_id) {
-                Some((_, None)) | None => Some(RegisterInfo::Done),
-                Some((r, Some(size))) => {
-                    let name = match r {
-                        // For the purpose of demonstration, we end the
-                        // qRegisterInfo packet exchange when reaching the Time
-                        // register id, so that this register can only be
-                        // explicitly queried via the single-register read
-                        // packet.
-                        ArmCoreRegIdCustom::Time => return Some(RegisterInfo::Done),
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Gpr(i)) => match i {
-                            0 => "r0",
-                            1 => "r1",
-                            2 => "r2",
-                            3 => "r3",
-                            4 => "r4",
-                            5 => "r5",
-                            6 => "r6",
-                            7 => "r7",
-                            8 => "r8",
-                            9 => "r9",
-                            10 => "r10",
-                            11 => "r11",
-                            12 => "r12",
-                            _ => "unknown",
-                        },
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Sp) => "sp",
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Lr) => "lr",
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Pc) => "pc",
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Fpr(_i)) => "padding",
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Fps) => "padding",
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Cpsr) => "cpsr",
-                        ArmCoreRegIdCustom::Custom => "custom",
-                        ArmCoreRegIdCustom::Unavailable => "Unavailable",
-                        _ => "unknown",
-                    };
-                    let encoding = match r {
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Gpr(_i)) => Encoding::Uint,
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Sp)
-                        | ArmCoreRegIdCustom::Core(ArmCoreRegId::Pc)
-                        | ArmCoreRegIdCustom::Core(ArmCoreRegId::Cpsr)
-                        | ArmCoreRegIdCustom::Unavailable
-                        | ArmCoreRegIdCustom::Custom => Encoding::Uint,
-                        _ => Encoding::Vector,
-                    };
-                    let format = match r {
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Gpr(_i)) => Format::Hex,
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Sp)
-                        | ArmCoreRegIdCustom::Core(ArmCoreRegId::Pc)
-                        | ArmCoreRegIdCustom::Core(ArmCoreRegId::Cpsr)
-                        | ArmCoreRegIdCustom::Unavailable
-                        | ArmCoreRegIdCustom::Custom => Format::Hex,
-                        _ => Format::VectorUInt8,
-                    };
-                    let set = match r {
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Gpr(_i)) => {
-                            "General Purpose Registers"
-                        }
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Sp)
-                        | ArmCoreRegIdCustom::Core(ArmCoreRegId::Pc)
-                        | ArmCoreRegIdCustom::Core(ArmCoreRegId::Cpsr)
-                        | ArmCoreRegIdCustom::Unavailable
-                        | ArmCoreRegIdCustom::Custom => "General Purpose Registers",
-                        _ => "Floating Point Registers",
-                    };
-                    let generic = match r {
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Sp) => Some(Generic::Sp),
-                        ArmCoreRegIdCustom::Core(ArmCoreRegId::Pc) => Some(Generic::Pc),
-                        _ => None,
-                    };
-                    let reg = Register {
-                        name,
-                        alt_name: None,
-                        bitsize: (usize::from(size)) * 8,
-                        offset: reg_id * (usize::from(size)),
-                        encoding,
-                        format,
-                        set,
-                        gcc: None,
-                        dwarf: Some(reg_id),
-                        generic,
-                        container_regs: None,
-                        invalidate_regs: None,
-                    };
-                    Some(RegisterInfo::Register(reg))
-                }
-            }
-        }
+    #[test]
+    fn is_valid() {
+        gdbstub::arch::validate(&Armv4tCustom).unwrap();
     }
 }

@@ -27,6 +27,7 @@ use gdbstub::common::Tid;
 use gdbstub::common::xml::XmlCache;
 use gdbstub::common::xml::XmlWriter;
 use gdbstub::target::Target;
+use gdbstub::target::TargetDescriptionXml;
 use gdbstub::target::ext;
 use gdbstub::target::ext::base::BaseOps;
 use gdbstub::target::ext::section_offsets::Offsets;
@@ -101,11 +102,6 @@ pub struct Config {
     pub tracepoints: bool,
     pub flash: bool,
     /// Describe registers via `qRegisterInfo`, _instead_ of a target XML.
-    ///
-    /// LLDB doesn't know what registers ARM has, and unlike GDB, needs to be
-    /// told. The XML that comes with `Armv4t` doesn't list them, and what's
-    /// worse, LLDB 18 segfaults when it gets such an XML _and_ has
-    /// `qRegisterInfo` available.
     pub lldb_register_info: bool,
     pub host_info: bool,
     pub process_info: bool,
@@ -120,8 +116,6 @@ pub struct Config {
     /// Invalidated by [`Syscall::Library`].
     pub libraries_cache: Option<XmlCache<[u8; 1024]>>,
     pub libraries_svr4: Option<fn(&mut XmlWriter<'_>)>,
-    /// `(annex, xml)` pairs. Overrides the arch's default description.
-    pub target_xml: Option<Vec<(&'static str, &'static str)>>,
     /// Raw trace buffer contents.
     pub trace_buffer: Vec<u8>,
     /// Have the first syscall do something, instead of nothing at all.
@@ -168,20 +162,9 @@ impl Default for Config {
             libraries: None,
             libraries_cache: None,
             libraries_svr4: None,
-            target_xml: None,
             trace_buffer: vec![],
             syscall: None,
             stop_core: false,
-        }
-    }
-}
-
-impl Config {
-    /// Like the default, but usable with LLDB.
-    pub fn lldb() -> Config {
-        Config {
-            lldb_register_info: true,
-            ..Default::default()
         }
     }
 }
@@ -306,6 +289,10 @@ impl Target for TestTarget {
         }
     }
 
+    fn arch(&self) -> &Armv4t {
+        &Armv4t
+    }
+
     // some tests deliberately omit breakpoint support
     fn guard_rail_implicit_sw_breakpoints(&self) -> bool {
         true
@@ -319,8 +306,11 @@ impl Target for TestTarget {
         self.cfg.rle
     }
 
-    fn use_target_description_xml(&self) -> bool {
-        !self.cfg.lldb_register_info
+    fn use_target_description_xml(&self) -> TargetDescriptionXml {
+        match self.cfg.lldb_register_info {
+            true => TargetDescriptionXml::Disabled,
+            false => TargetDescriptionXml::Full,
+        }
     }
 
     fn use_x_upcase_packet(&self) -> bool {
@@ -346,14 +336,6 @@ impl Target for TestTarget {
 
         #[|cfg: &Config| cfg.tracepoints]
         fn support_tracepoints -> ext::tracepoints::TracepointsOps<'_, Self>;
-
-        #[|cfg: &Config| cfg.target_xml.is_some()]
-        fn support_target_description_xml_override ->
-            ext::target_description_xml_override::TargetDescriptionXmlOverrideOps<'_, Self>;
-
-        #[|cfg: &Config| cfg.lldb_register_info]
-        fn support_lldb_register_info_override ->
-            ext::lldb_register_info_override::LldbRegisterInfoOverrideOps<'_, Self>;
 
         #[|cfg: &Config| cfg.memory_map.is_some()]
         fn support_memory_map -> ext::memory_map::MemoryMapOps<'_, Self>;

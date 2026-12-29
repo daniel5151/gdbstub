@@ -121,6 +121,11 @@ impl<'a> PacketBuf<'a> {
         &mut self.buf[self.body_range]
     }
 
+    /// Return the current body.
+    pub fn body(&self) -> &[u8] {
+        self.buf.get(self.body_range.clone()).unwrap_or_default()
+    }
+
     /// Return a mutable reference to the _entire_ underlying packet buffer, and
     /// the current body's range.
     pub fn into_raw_buf(self) -> (&'a mut [u8], core::ops::Range<usize>) {

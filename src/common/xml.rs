@@ -5,8 +5,7 @@ use crate::util::window::Window;
 /// A debugger request for an XML document.
 ///
 /// Passed to XML-producing [`Target`](crate::target::Target) extensions such as
-/// [`MemoryMap`], [`Libraries`], [`LibrariesSvr4`], and
-/// [`TargetDescriptionXmlOverride`].
+/// [`MemoryMap`], [`Libraries`], and [`LibrariesSvr4`].
 ///
 /// Always write the _entire_ document — `gdbstub` automatically handles chunked
 /// `qXfer` transfers behind the scenes.
@@ -14,8 +13,7 @@ use crate::util::window::Window;
 /// There are three ways to respond to an `XmlRequest`:
 ///
 /// - [`raw_document`](Self::raw_document) — send a static or pre-built XML
-///   document as-is (e.g: an `include_str!`-ed constant, or a target
-///   description).
+///   document as-is (e.g: an `include_str!`-ed constant).
 /// - [`without_cache`](Self::without_cache) — stream a dynamically generated
 ///   document with zero extra RAM or heap allocation.
 /// - [`with_cache`](Self::with_cache) — generate a document once and cache it
@@ -57,7 +55,6 @@ use crate::util::window::Window;
 /// [`MemoryMap`]: crate::target::ext::memory_map::MemoryMap
 /// [`Libraries`]: crate::target::ext::libraries::Libraries
 /// [`LibrariesSvr4`]: crate::target::ext::libraries::LibrariesSvr4
-/// [`TargetDescriptionXmlOverride`]: crate::target::ext::target_description_xml_override::TargetDescriptionXmlOverride
 pub struct XmlRequest<'a> {
     writer: XmlWriter<'a>,
 }
@@ -285,6 +282,11 @@ impl XmlWriter<'_> {
     }
 
     /// Write XML-escaped text (safe inside elements and quoted attributes).
+    pub(crate) fn raw_bytes(&mut self, xml: &[u8]) -> &mut Self {
+        self.window.write(xml);
+        self
+    }
+
     pub(crate) fn text(&mut self, text: &str) -> &mut Self {
         for &b in text.as_bytes() {
             match b {
@@ -641,7 +643,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn read(length: usize, mut doc: impl FnMut(&mut XmlRequest<'_>)) -> String {
+    pub(crate) fn read(length: usize, mut doc: impl FnMut(&mut XmlRequest<'_>)) -> String {
         let doc = |xml: &mut XmlRequest<'_>| {
             doc(xml);
             Ok(())

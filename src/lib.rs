@@ -4,10 +4,11 @@
 //!
 //! ## Feature flags
 //!
-//! By default, both the `std` and `alloc` features are enabled.
+//! By default, the `std`, `alloc`, and `macros` features are enabled.
 //!
 //! When using `gdbstub` in `#![no_std]` contexts, make sure to set
-//! `default-features = false`.
+//! `default-features = false`. If you're defining a custom
+//! [`Arch`](arch::Arch), you'll probably want `features = ["macros"]` too.
 //!
 //! - `alloc`
 //!     - Implement `Connection` for `Box<dyn Connection>`.
@@ -18,6 +19,8 @@
 //!           provided via `GdbStubBuilder::with_packet_buffer`).
 //!         - (Monitor Command) Use a heap-allocated output buffer in
 //!           `ConsoleOutput`.
+//!     - Provide [`arch::GenericArch`] (for architectures built at runtime) and
+//!       [`arch::validate`].
 //! - `std` (implies `alloc`)
 //!     - Implement `Connection` for [`TcpStream`](https://doc.rust-lang.org/std/net/struct.TcpStream.html)
 //!       and [`UnixStream`](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html).
@@ -25,6 +28,13 @@
 //!       for `gdbstub::Error`.
 //!     - Add a `TargetError::Io` variant to simplify `std::io::Error` handling
 //!       from Target methods.
+//! - `macros`
+//!     - Provide [`arch::typed`], a set of macros for implementing `Arch`
+//!       (compatible with `#![no_std]`).
+//!     - Disabling this drops a few dependencies (notably: `syn` and
+//!       `zerocopy`)
+//!         - ...though if you're using `gdbstub_arch`, you'll be pulling in
+//!           these macros regardless
 //! - `paranoid_unsafe`
 //!     - Please refer to the [`unsafe` in `gdbstub`](https://github.com/daniel5151/gdbstub#unsafe-in-gdbstub)
 //!       section of the README.md for more details.
@@ -153,6 +163,7 @@
 //! #     type Error = &'static str;
 //! #     type Arch = gdbstub_arch::arm::Armv4t; // as an example
 //! #     type Tid = ();
+//! #     fn arch(&self) -> &Self::Arch { todo!() }
 //! #     fn base_ops(&mut self) -> BaseOps<Self::Arch, Self::Error, Self::Tid> { todo!() }
 //! # }
 //! #

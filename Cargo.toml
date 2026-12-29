@@ -16,10 +16,12 @@ exclude = ["examples/**/*.elf", "examples/**/*.o"]
 [dependencies]
 bitflags.workspace = true
 cfg-if.workspace = true
+gdbstub_macros = { workspace = true, optional = true }
 log.workspace = true
 managed.workspace = true
 num-traits.workspace = true
 pastey.workspace = true
+zerocopy = { workspace = true, features = ["derive"], optional = true }
 
 [dev-dependencies]
 gdbstub_arch.workspace = true
@@ -32,10 +34,11 @@ pretty_env_logger.workspace = true
 workspace = true
 
 [features]
-default = ["std", "trace-pkt"]
+default = ["std", "trace-pkt", "macros"]
 alloc = ["managed/alloc"]
 std = ["alloc"]
 trace-pkt = ["alloc"]
+macros = ["dep:gdbstub_macros", "dep:zerocopy"]
 paranoid_unsafe = []
 core_error = []
 
@@ -53,7 +56,7 @@ name = "armv4t_multicore"
 required-features = ["std"]
 
 [workspace]
-members = ["gdbstub_arch", "gdbstub_e2e", "xtask"]
+members = ["gdbstub_arch", "gdbstub_macros", "gdbstub_e2e", "xtask"]
 exclude = ["example_no_std"]
 
 [workspace.package]
@@ -66,6 +69,7 @@ rust-version = "1.88"
 [workspace.dependencies]
 gdbstub = { path = ".", version = "0.8.0-dev", default-features = false }
 gdbstub_arch = { path = "gdbstub_arch" }
+gdbstub_macros = { path = "gdbstub_macros", version = "0.8.0-dev" }
 
 armv4t_machine = { path = "examples/armv4t_machine" }
 
@@ -83,8 +87,11 @@ num-traits = { version = "0.2", default-features = false }
 object = { version = "0.41", default-features = false }
 pastey = "0.2.1"
 pretty_env_logger = "0.4"
+proc-macro2 = "1.0.60"
+quote = "1.0"
 regex = "1.13"
 rustc-demangle = "0.1"
+syn = "2.0.46"
 tempfile = "3"
 which = "8.0"
 xshell = "0.2"

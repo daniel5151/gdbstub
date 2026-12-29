@@ -224,13 +224,19 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
 
     /// Write an entire string over the connection.
     pub fn write_str(&mut self, s: &str) {
-        for b in s.as_bytes().iter() {
+        self.write_bytes(s.as_bytes());
+    }
+
+    /// Write raw bytes without escaping (caller must ensure they contain no
+    /// protocol-reserved characters).
+    pub fn write_bytes(&mut self, bytes: &[u8]) {
+        for b in bytes.iter() {
             self.write(*b);
         }
     }
 
     /// Write a single byte as a hex string (two ascii chars)
-    fn write_hex(&mut self, byte: u8) {
+    pub fn write_hex(&mut self, byte: u8) {
         for &digit in [(byte & 0xf0) >> 4, byte & 0x0f].iter() {
             let c = match digit {
                 0..=9 => b'0' + digit,
@@ -277,16 +283,12 @@ impl<'a, C: Connection + 'a> ResponseWriter<'a, C> {
         }
     }
 
-    /// Write a `qXfer` response from a completed [`Window`].
+    /// Write a `qXfer` response from a completed [`Window`]. i.e: `m<data>` if
+    /// more data remains, `l<data>` for the final chunk.
     // Out-of-line to avoid duplicating response framing across every `qXfer` handler.
     #[inline(never)]
     pub fn write_window(&mut self, window: Window<'_>) {
-        self.write_qxfer(window.finish());
-    }
-
-    /// Write a `qXfer` response chunk (`m<data>` if more data remains,
-    /// `l<data>` for the final chunk).
-    pub fn write_qxfer(&mut self, (data, more): (&[u8], bool)) {
+        let (data, more) = window.finish();
         // Send `l` directly on the final chunk so GDB doesn't have to issue an
         // extra trailing `qXfer` request just to discover EOF.
         // (picking between two `&str`s would keep `write_str`'s loop around)
