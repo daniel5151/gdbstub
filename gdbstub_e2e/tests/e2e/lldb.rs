@@ -204,11 +204,15 @@ fn host_and_process_info() {
         guest: false,
         ..config()
     });
+    // how LLDB expands `armv4t-none-eabi` depends on the host. it's
+    // `unknown-unknown` if the host can run ARM code (e.g: AArch64). otherwise
+    // (e.g: x86_64), LLDB has to switch platforms when connecting, and it's
+    // `none-unknown` on LLDB 18, and `unknown-none` on LLDB 21.
     transcript!(
         s,
         "
         > target list
-        arch=armv4t-none-unknown-eabi
+        ~ arch=armv4t-(unknown-unknown|none-unknown|unknown-none)-eabi
         pid=1
         > process status
         Process 1 stopped

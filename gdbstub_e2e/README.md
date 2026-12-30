@@ -7,23 +7,23 @@ cargo xtask e2e prep    # check for the debuggers + build the guest program
 cargo xtask e2e run     # run the tests
 ```
 
-`prep` only has to be run once, and will tell you if anything is missing or out of date. To only run some of the tests, pass (part of) their name. e.g: `cargo xtask e2e run breakpoints::`. Anything after a `--` is forwarded to the test binary.
+`prep` only has to be run once, and will tell you if anything is missing. To only run some of the tests, pass (part of) their name. e.g: `cargo xtask e2e run breakpoints::`. Anything after a `--` is forwarded to the test binary.
 
 `cargo xtask e2e coverage` reports how much of `gdbstub` the tests exercise (`--html` for line-by-line results). It needs `rustup component add llvm-tools`. Note that rustc leaves out generic code that never gets instantiated, so lines missing from the report aren't covered either, and the real coverage is lower than shown.
 
-These tests are _not_ part of a plain `cargo test`, as they rely on specific versions of external tools.
+These tests are _not_ part of a plain `cargo test`, as they rely on external tools.
 
 ## Dependencies
 
-| What | Version | Override |
-| ---- | ------- | -------- |
-| GDB, with ARM + Python support | 15.1 | `E2E_GDB` |
-| LLDB, with Python support | 18 | `E2E_LLDB` |
+| What | Known to work | Override |
+| ---- | ------------- | -------- |
+| GDB, with ARM + Python support | 15.1, 17.1 | `E2E_GDB` |
+| LLDB, with Python support | 18, 21 | `E2E_LLDB` |
 | `arm-none-eabi-gcc` | any | `E2E_ARM_CC` |
 
-On Ubuntu 24.04, `cargo xtask e2e prep --install` installs all of these using `apt`.
+On Debian and Ubuntu, `cargo xtask e2e prep --install` installs all of these using `apt`.
 
-Debuggers change which packets they send (and what they print) all the time, which is why versions are pinned. The pins live in `xtask/src/tasks/e2e/prep.rs`. To try some other version without changing the pin, point the relevant variable at it, and run `cargo xtask e2e prep --any-version`.
+Other versions should work too, though debuggers regularly change which packets they send and how they format output. If a test breaks because of a version difference, accept both the old and new behavior and leave a comment noting the versions. For output differences, use `~` in `transcript!` and list the known variants explicitly (e.g: `~ foo|bar`) rather than broad wildcards so unexpected changes still fail. If a debugger lacks support for a feature altogether, check for it in the test and skip the rest with a warning (see `arches::msp430`).
 
 ## How it works
 
@@ -58,6 +58,7 @@ fn hw_breakpoint() {
 | `!> cmd` | run a command that's expected to fail with the error that follows |
 | `@ call(args)` | the target got this call |
 | `!@ method` | the target never got this call |
+| `~ regex` | the debugger printed something that matches this |
 | anything else | the debugger printed this |
 
 See the docs of `transcript!` for the details. There's no syntax for anything beyond that, which is what regular code is for.

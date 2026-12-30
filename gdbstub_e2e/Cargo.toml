@@ -13,6 +13,7 @@ gdbstub_arch.workspace = true
 armv4t_emu.workspace = true
 armv4t_machine.workspace = true
 linkme.workspace = true
+regex.workspace = true
 tempfile.workspace = true
 
 [lints]

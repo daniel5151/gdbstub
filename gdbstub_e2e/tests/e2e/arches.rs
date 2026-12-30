@@ -30,6 +30,7 @@ use gdbstub_arch::x86::*;
 use gdbstub_e2e::registers::*;
 use gdbstub_e2e::*;
 use std::collections::HashMap;
+use std::io::Write;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Endian {
@@ -100,6 +101,16 @@ fn read_all(
         }
     }
     regs
+}
+
+/// Whether GDB was built with support for an architecture.
+#[track_caller]
+fn gdb_supports(s: &mut Session, arch: &str) -> bool {
+    let names = cmd!(s, "python print(*gdb.architecture_names())").output;
+    // target descriptions aren't case-sensitive either
+    names
+        .split_whitespace()
+        .any(|name| name.eq_ignore_ascii_case(arch))
 }
 
 struct Test<A> {
@@ -327,6 +338,8 @@ fn without_description() {
 
 /// GDB doesn't support target descriptions for MSP430 and expects 32-bit wire
 /// registers even though it only displays 16 bits.
+///
+/// Skipped when GDB was built without MSP430 support (e.g: Ubuntu 24.04).
 #[test]
 fn msp430() {
     #[track_caller]
@@ -344,6 +357,15 @@ fn msp430() {
                 reg.name
             );
         }
+    }
+    let mut s = Session::registers(Client::Gdb, Registers::new(Msp430, Access::Bulk));
+    if !gdb_supports(&mut s, "msp430") {
+        // unlike `eprintln!`, this shows up even if the test passes
+        let _ = writeln!(
+            std::io::stderr(),
+            "warning: skipping `arches::msp430`, as this build of GDB doesn't support the MSP430"
+        );
+        return;
     }
     check(Msp430);
     check(Msp430X);

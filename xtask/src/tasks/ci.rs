@@ -18,8 +18,8 @@ const MSRV: &str = concat!(env!("CARGO_PKG_RUST_VERSION"), ".0");
 /// Run the same checks as CI
 #[derive(Parser)]
 pub struct Ci {
-    /// Install whatever the jobs need first: toolchains using `rustup`, and
-    /// debuggers using `apt` (Ubuntu 24.04 only).
+    /// Install job prerequisites first: toolchains via `rustup` and debuggers
+    /// via `apt`.
     #[clap(long)]
     install: bool,
 

@@ -2,18 +2,9 @@ use crate::Xtask;
 use crate::XtaskCtx;
 use crate::util::e2e::Paths;
 use clap::Parser;
-use regex::Regex;
-use std::path::Path;
 use std::path::PathBuf;
 use xshell::Shell;
 use xshell::cmd;
-
-/// The debugger versions the tests are written against.
-///
-/// NOTE: these match packages available out of the box on Ubuntu 24.04, to
-/// streamline CI setup.
-const GDB_VERSION: &str = "15.1";
-const LLDB_VERSION: &str = "18";
 
 /// A tool that has to be installed on the host.
 struct Tool {
@@ -21,31 +12,21 @@ struct Tool {
     /// Environment variable that overrides the search.
     var: &'static str,
     candidates: Vec<PathBuf>,
-    /// Pinned version. Matches `15.1` and `15.1.x`, but not `15.10`.
-    pin: Option<&'static str>,
     /// Arguments that make the tool print `probe_ok` if it's usable.
     probe: &'static [&'static str],
     probe_ok: &'static str,
-    /// The packages that provide it on Ubuntu 24.04.
-    apt: Vec<String>,
+    /// The packages that provide it on Debian / Ubuntu.
+    apt: &'static [&'static str],
     /// How else to install it.
-    help: String,
+    help: &'static str,
 }
 
-/// Check for the pinned debuggers, and build the guest program
+/// Check for the debuggers, and build the guest program
 #[derive(Parser)]
 pub struct Prep {
-    /// First install the debuggers and the compiler using `apt` (needs `sudo`,
-    /// Ubuntu 24.04 only).
+    /// First install the debuggers and the compiler using `apt` (needs `sudo`).
     #[clap(long)]
     install: bool,
-
-    /// Accept any version of GDB and LLDB, as opposed to just the pinned ones.
-    ///
-    /// Tests may fail, since debuggers change what they print and which packets
-    /// they send all the time.
-    #[clap(long)]
-    any_version: bool,
 }
 
 impl Xtask for Prep {
@@ -53,17 +34,11 @@ impl Xtask for Prep {
         let sh = Shell::new()?;
         let paths = Paths::new(&ctx);
 
-        let mut gdb_candidates = vec!["gdb-multiarch".into(), "gdb".into()];
-        if let Some(home) = std::env::var_os("HOME") {
-            let local = format!(".local/opt/gdb-{GDB_VERSION}/bin/gdb");
-            gdb_candidates.insert(0, Path::new(&home).join(local));
-        }
         let tools = [
             Tool {
                 name: "gdb",
                 var: "E2E_GDB",
-                candidates: gdb_candidates,
-                pin: Some(GDB_VERSION),
+                candidates: vec!["gdb-multiarch".into(), "gdb".into()],
                 probe: &[
                     "-nx",
                     "-batch",
@@ -73,20 +48,18 @@ impl Xtask for Prep {
                     "python gdb.execute('set architecture armv4t'); print('probe' + '-ok')",
                 ],
                 probe_ok: "probe-ok",
-                apt: vec!["gdb-multiarch".into()],
-                help: format!(
-                    "
-  - from source:   https://ftp.gnu.org/gnu/gdb/gdb-{GDB_VERSION}.tar.xz
-                   ./configure --prefix=$HOME/.local/opt/gdb-{GDB_VERSION} \\
-                     --enable-targets=all --with-expat --with-python=/usr/bin/python3
-  - elsewhere:     set E2E_GDB=/path/to/gdb"
-                ),
+                apt: &["gdb-multiarch"],
+                help: "
+  - from source:     https://ftp.gnu.org/gnu/gdb/
+                     ./configure --enable-targets=all --with-expat --with-python=/usr/bin/python3
+  - elsewhere:       set E2E_GDB=/path/to/gdb",
             },
             Tool {
                 name: "lldb",
                 var: "E2E_LLDB",
-                candidates: vec![format!("lldb-{LLDB_VERSION}").into(), "lldb".into()],
-                pin: Some(LLDB_VERSION),
+                // versioned packages don't always install an unversioned `lldb`
+                // symlink
+                candidates: vec!["lldb".into(), "lldb-21".into(), "lldb-18".into()],
                 probe: &[
                     "--no-lldbinit",
                     "--batch",
@@ -94,39 +67,31 @@ impl Xtask for Prep {
                     "script print('probe' + '-ok')",
                 ],
                 probe_ok: "probe-ok",
-                apt: vec![
-                    format!("lldb-{LLDB_VERSION}"),
-                    format!("python3-lldb-{LLDB_VERSION}"),
-                ],
+                apt: &["lldb", "python3-lldb"],
                 help: "
-  - elsewhere:     set E2E_LLDB=/path/to/lldb"
-                    .into(),
+  - elsewhere:       set E2E_LLDB=/path/to/lldb",
             },
             Tool {
                 name: "cc",
                 var: "E2E_ARM_CC",
                 candidates: vec!["arm-none-eabi-gcc".into()],
-                pin: None,
                 probe: &["-march=armv4t", "-print-multi-directory"],
                 probe_ok: "",
-                apt: vec!["gcc-arm-none-eabi".into()],
+                apt: &["gcc-arm-none-eabi"],
                 help: "
-  - elsewhere:     set E2E_ARM_CC=/path/to/arm-none-eabi-gcc"
-                    .into(),
+  - elsewhere:       set E2E_ARM_CC=/path/to/arm-none-eabi-gcc",
             },
         ];
 
         if self.install {
-            let release = fs_err::read_to_string("/etc/os-release").unwrap_or_default();
-            let has = |field| release.lines().any(|line| line == field);
-            if !(has("ID=ubuntu") && has("VERSION_ID=\"24.04\"")) {
+            if which::which("apt-get").is_err() {
                 anyhow::bail!(
-                    "`--install` is only supported on Ubuntu 24.04. Running `prep` without it \
-                     prints how to install things by hand."
+                    "`--install` needs `apt`. Running `prep` without it prints how to install \
+                     things by hand."
                 );
             }
 
-            let packages = tools.iter().flat_map(|tool| &tool.apt);
+            let packages = tools.iter().flat_map(|tool| tool.apt);
             cmd!(sh, "sudo apt-get update").run()?;
             // the recommended ones add another 500 MB, mostly for libraries
             // that the guest program doesn't use
@@ -160,17 +125,6 @@ impl Xtask for Prep {
                     }
                 };
 
-                if let Some(pin) = tool.pin {
-                    let pinned = Regex::new(&format!(r"\b{}\b", regex::escape(pin)))?;
-                    if !self.any_version && !pinned.is_match(&version) {
-                        rejected += &format!(
-                            "\n  {}: need version {pin}, but this is {version:?}",
-                            path.display()
-                        );
-                        continue;
-                    }
-                }
-
                 let probe = sh.cmd(&path).args(tool.probe).quiet().ignore_stderr();
                 if !probe.read().is_ok_and(|out| out.contains(tool.probe_ok)) {
                     rejected += &format!(
@@ -184,9 +138,8 @@ impl Xtask for Prep {
                 return Ok(Some(path));
             }
 
-            let pin = tool.pin.map(|v| format!(" {v}")).unwrap_or_default();
             log::error!(
-                "no usable {}{pin}{rejected}\n\nto install it:\n  - Ubuntu 24.04:  apt install {}{}\n",
+                "no usable {}{rejected}\n\nto install it:\n  - Debian / Ubuntu: apt install {}{}\n",
                 tool.name,
                 tool.apt.join(" "),
                 tool.help

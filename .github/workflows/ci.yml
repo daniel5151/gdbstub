@@ -5,9 +5,9 @@ name: ci
 jobs:
   ci:
     name: ${{ matrix.name }}
-    # pinning the ubuntu version simplifies installing a precise GDB / LLDB
-    # version from apt.
-    runs-on: ubuntu-24.04
+    # avoiding `ubuntu-latest`, because I don't want CI
+    # to break out of nowhere
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:

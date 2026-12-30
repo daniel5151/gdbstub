@@ -41,6 +41,7 @@ fn reverse_stepi(threads: Threads) {
 
 fn reverse_continue(threads: Threads) {
     let mut s = Session::gdb(config(threads));
+    // running out of history is worded differently in GDB 15 and GDB 17
     transcript!(
         s,
         "
@@ -65,7 +66,7 @@ fn reverse_continue(threads: Threads) {
 
         > delete
         > reverse-continue
-        No more reverse-execution history
+        ~ No more reverse-execution history|Reached end of recorded history
         @ reverse_cont()
         "
     )

@@ -25,6 +25,7 @@ use gdbstub::stub::state_machine::state;
 use gdbstub::target::ext::base::reverse_exec::ReplayLogPosition;
 use gdbstub::target::ext::breakpoints::WatchKind;
 use gdbstub::target::ext::catch_syscalls::CatchSyscallPosition;
+use regex::Regex;
 use std::fmt::Display;
 use std::fmt::Formatter;
 use std::fs::File;
@@ -117,11 +118,17 @@ macro_rules! cmd {
 /// | `!> cmd` | run a command that's expected to fail with the error that follows |
 /// | `@ call(args)` | the target got this call (see [`Reply::calls`]) |
 /// | `!@ method` | the target never got this call (see [`Reply::never_calls`]) |
+/// | `~ regex` | the debugger printed something that matches this |
 /// | anything else | the debugger printed this (see [`Reply::prints`]) |
 ///
 /// Both calls and output have to show up in the order they're listed, but there
 /// may be others in between. `!@` applies to the entire command, regardless of
 /// where it's listed. Leading and trailing whitespace is ignored.
+///
+/// `~` is meant for output that varies across debugger versions. List the known
+/// variants explicitly (e.g: `~ foo|bar`) rather than broad wildcards so
+/// unexpected changes still fail. Because this is a format string, literal
+/// braces must be doubled (e.g: `\d{{4}}`).
 ///
 /// Evaluates to the [`Reply`] of the _last_ command, for any checks that don't
 /// have a syntax of their own.
@@ -447,6 +454,17 @@ impl Session {
                 } else if let Some(call) = line.strip_prefix("@ ") {
                     if !calls.any(|c| c == call) {
                         reply.fail(&format!("expected a call to `{call}` (in this order)"));
+                    }
+                } else if let Some(regex) = line.strip_prefix("~ ") {
+                    let regex = match Regex::new(regex) {
+                        Ok(regex) => regex,
+                        Err(e) => self.fail(&format!("invalid regex: {e}")),
+                    };
+                    match regex.find(output) {
+                        Some(found) => output = &output[found.end()..],
+                        None => reply.fail(&format!(
+                            "expected something matching `{regex}` in output (in this order)"
+                        )),
                     }
                 } else {
                     match output.split_once(line) {
