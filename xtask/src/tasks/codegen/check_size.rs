@@ -3,6 +3,7 @@ use crate::XtaskCtx;
 use crate::util::example_no_std;
 use crate::util::example_no_std::Build;
 use crate::util::example_no_std::TARGETS;
+use crate::util::example_no_std::check_targets;
 use crate::util::example_no_std::is_alloc;
 use clap::Parser;
 use object::Object;
@@ -26,6 +27,7 @@ pub struct CheckSize {
 impl Xtask for CheckSize {
     fn run(self, ctx: XtaskCtx) -> anyhow::Result<()> {
         let sh = Shell::new()?;
+        check_targets(&sh, &TARGETS)?;
 
         let dir = example_no_std::dir(&ctx);
 

@@ -1,6 +1,7 @@
 use crate::Xtask;
 use crate::XtaskCtx;
 use crate::util::example_no_std::Build;
+use crate::util::example_no_std::check_targets;
 use clap::Parser;
 use std::path::PathBuf;
 use xshell::Shell;
@@ -32,6 +33,7 @@ impl Xtask for DumpAsm {
     fn run(self, ctx: XtaskCtx) -> anyhow::Result<()> {
         let sh = Shell::new()?;
         let target = self.target.as_str();
+        check_targets(&sh, &[target])?;
         let mut build = Build {
             opt_level: self.opt_level,
             ..Build::new(&ctx, target)

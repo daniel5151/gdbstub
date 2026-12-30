@@ -2,6 +2,7 @@ use crate::Xtask;
 use crate::XtaskCtx;
 use crate::util::example_no_std;
 use crate::util::example_no_std::Build;
+use crate::util::example_no_std::check_targets;
 use anyhow::Context;
 use clap::Parser;
 use regex::Regex;
@@ -25,6 +26,7 @@ pub struct CheckDeadCode {}
 impl Xtask for CheckDeadCode {
     fn run(self, ctx: XtaskCtx) -> anyhow::Result<()> {
         let sh = Shell::new()?;
+        check_targets(&sh, &[TARGET])?;
 
         let dir = example_no_std::dir(&ctx);
 

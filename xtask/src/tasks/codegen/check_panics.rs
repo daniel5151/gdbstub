@@ -3,6 +3,7 @@ use crate::XtaskCtx;
 use crate::util::example_no_std::Build;
 use crate::util::example_no_std::REPO;
 use crate::util::example_no_std::TARGETS;
+use crate::util::example_no_std::check_targets;
 use crate::util::example_no_std::is_alloc;
 use clap::Parser;
 use object::Object;
@@ -23,6 +24,7 @@ pub struct CheckPanics {}
 impl Xtask for CheckPanics {
     fn run(self, ctx: XtaskCtx) -> anyhow::Result<()> {
         let sh = Shell::new()?;
+        check_targets(&sh, &TARGETS)?;
 
         // report every panic in one go
         let mut found = false;

@@ -3,6 +3,7 @@
 use crate::XtaskCtx;
 use anyhow::Context;
 use object::ObjectSection;
+use std::path::Path;
 use std::path::PathBuf;
 use xshell::Shell;
 use xshell::cmd;
@@ -20,6 +21,37 @@ pub const TARGETS: [&str; 3] = [
 /// Where `example_no_std` lives.
 pub fn dir(ctx: &XtaskCtx) -> PathBuf {
     ctx.root.join("example_no_std")
+}
+
+/// Check that the required bare-metal targets are installed before building.
+/// Without this, `cargo` emits a flood of `can't find crate for core` errors
+/// across every dependency.
+pub fn check_targets(sh: &Shell, targets: &[&str]) -> anyhow::Result<()> {
+    let mut missing = vec![];
+    for target in targets {
+        // printed regardless of whether it exists
+        let libdir = cmd!(sh, "rustc --print target-libdir --target {target}")
+            .quiet()
+            .read()?;
+        if !Path::new(&libdir).exists() {
+            missing.push(*target);
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+
+    // set by rustup - may differ from the default toolchain (e.g: `cargo
+    // +nightly xtask`)
+    let toolchain = match std::env::var("RUSTUP_TOOLCHAIN") {
+        Ok(toolchain) => format!(" --toolchain {toolchain}"),
+        Err(_) => String::new(),
+    };
+    anyhow::bail!(
+        "the current toolchain is missing: {}. Install with `rustup target add{toolchain} {}`",
+        missing.join(", "),
+        missing.join(" "),
+    );
 }
 
 /// A release build of `example_no_std` for a bare-metal target.
