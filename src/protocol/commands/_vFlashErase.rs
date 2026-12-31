@@ -13,8 +13,7 @@ impl<'a> ParseCommand<'a> for vFlashErase<'a> {
 
         let mut body = body.splitn_on_mut(2, *b",:");
         let addr = body.next_hex_buf()?;
-        let length = body.next_hex_buf()
-            .filter(|l| !l.is_empty())?;
+        let length = body.next_hex_buf().filter(|l| !l.is_empty())?;
         Some(Self { addr, length })
     }
 }

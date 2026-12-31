@@ -27,15 +27,16 @@ impl<'a> Features<'a> {
                 b'+' | b'-' => {
                     let feature = match &s[..s.len() - 1] {
                         b"multiprocess" => Feature::Multiprocess,
-                        // TODO: implementing other features will require IDET plumbing
+                        // TODO: implementing other features will require IDET
+                        // plumbing
                         _ => return Ok(None),
                     };
                     Ok(Some((feature, c == b'+')))
                 }
                 _ => {
                     // TODO: add support for "xmlRegisters="
-                    // that's the only feature packet that uses an '=', and AFAIK, it's not really
-                    // used anymore...
+                    // that's the only feature packet that uses an '=', and
+                    // AFAIK, it's not really used anymore...
                     Ok(None)
                 }
             },

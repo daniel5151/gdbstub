@@ -1,9 +1,9 @@
 use super::prelude::*;
 use crate::common::Signal;
+use crate::protocol::IdKind;
 use crate::protocol::common::hex::HexString;
 use crate::protocol::common::thread_id::SpecificThreadId;
 use crate::protocol::common::thread_id::ThreadId;
-use crate::protocol::IdKind;
 
 // TODO?: instead of lazily parsing data, parse the strings into a compressed
 // binary representations that can be stuffed back into the packet buffer and
@@ -26,7 +26,7 @@ impl<'a> ParseCommand<'a> for vCont<'a> {
         match body as &[u8] {
             b"?" => Some(vCont::Query),
             [b';', rest @ ..] => Some(vCont::Actions(Actions::new_from_buf(rest))),
-            _ => None
+            _ => None,
         }
     }
 }

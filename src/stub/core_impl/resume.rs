@@ -441,22 +441,8 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         tid: Option<T::Tid>,
         pos: ReplayLogPosition,
     ) -> Result<(), Error<T::Error, C::Error>> {
-        let supported = if let Some(resume_ops) = target.base_ops().resume_ops() {
-            let (reverse_cont, reverse_step) = match resume_ops {
-                ResumeOps::MultiThread(ops) => (
-                    ops.support_reverse_cont().is_some(),
-                    ops.support_reverse_step().is_some(),
-                ),
-                ResumeOps::SingleThread(ops) => (
-                    ops.support_reverse_cont().is_some(),
-                    ops.support_reverse_step().is_some(),
-                ),
-            };
-
-            reverse_cont || reverse_step
-        } else {
-            false
-        };
+        let supported = target.base_ops().reverse_cont().is_some()
+            || target.base_ops().reverse_step().is_some();
 
         if !supported {
             return Err(Error::UnsupportedStopReason);

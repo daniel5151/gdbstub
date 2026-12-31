@@ -1,6 +1,6 @@
 use super::prelude::*;
-use crate::protocol::common::thread_id::ThreadId;
 use crate::protocol::ConcreteThreadId;
+use crate::protocol::common::thread_id::ThreadId;
 
 #[derive(Debug)]
 pub struct qWasmCallStack {

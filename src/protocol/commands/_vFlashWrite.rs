@@ -13,8 +13,7 @@ impl<'a> ParseCommand<'a> for vFlashWrite<'a> {
         let body = buf.into_body();
 
         let mut body = body.splitn_on_mut(2, b':');
-        let addr = body.next_hex_buf()
-            .filter(|a| !a.is_empty())?;
+        let addr = body.next_hex_buf().filter(|a| !a.is_empty())?;
         let val = decode_bin_buf(body.next()?)?;
 
         Some(vFlashWrite { addr, val })

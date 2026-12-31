@@ -2,7 +2,6 @@ use super::prelude::*;
 use crate::protocol::SpecificIdKind;
 use crate::protocol::commands::ext::ReverseCont;
 use crate::protocol::commands::ext::ReverseStep;
-use crate::target::ext::base::ResumeOps;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     pub(crate) fn handle_reverse_cont(
@@ -11,10 +10,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         target: &mut T,
         command: ReverseCont,
     ) -> Result<HandlerStatus, Error<T::Error, C::Error>> {
-        let ops = match target.base_ops().resume_ops().and_then(|ops| match ops {
-            ResumeOps::SingleThread(ops) => ops.support_reverse_cont(),
-            ResumeOps::MultiThread(ops) => ops.support_reverse_cont(),
-        }) {
+        let ops = match target.base_ops().reverse_cont() {
             Some(ops) => ops,
             None => return Ok(HandlerStatus::Handled),
         };
@@ -37,10 +33,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         target: &mut T,
         command: ReverseStep,
     ) -> Result<HandlerStatus, Error<T::Error, C::Error>> {
-        let ops = match target.base_ops().resume_ops().and_then(|ops| match ops {
-            ResumeOps::SingleThread(ops) => ops.support_reverse_step(),
-            ResumeOps::MultiThread(ops) => ops.support_reverse_step(),
-        }) {
+        let ops = match target.base_ops().reverse_step() {
             Some(ops) => ops,
             None => return Ok(HandlerStatus::Handled),
         };

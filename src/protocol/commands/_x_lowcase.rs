@@ -18,13 +18,13 @@ impl<'a> ParseCommand<'a> for x<'a> {
         // | "$x" | addr (hex-encoded) | len (hex-encoded) | "#XX" | empty space ... |
         // +------+--------------------+-------------------+-------+-----------------+
         //
-        // Unfortunately, while `len` can be hex-decoded right here and now into a
-        // `usize`, `addr` corresponds to a Target::Arch::Usize, which requires holding
-        // on to a valid &[u8] reference into the buffer.
+        // Unfortunately, while `len` can be hex-decoded right here and now into
+        // a `usize`, `addr` corresponds to a Target::Arch::Usize, which
+        // requires holding on to a valid &[u8] reference into the buffer.
         //
-        // While it's not _perfectly_ efficient, simply leaving the decoded addr in
-        // place and wasting a couple bytes is probably the easiest way to tackle this
-        // problem:
+        // While it's not _perfectly_ efficient, simply leaving the decoded addr
+        // in place and wasting a couple bytes is probably the easiest way to
+        // tackle this problem:
         //
         // +------+------------------+------------------------------------------------+
         // | "$x" | addr (raw bytes) | usable buffer ...                              |

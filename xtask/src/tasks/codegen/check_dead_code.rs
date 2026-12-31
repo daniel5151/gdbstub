@@ -3,7 +3,6 @@ use crate::XtaskCtx;
 use crate::util::example_no_std;
 use crate::util::example_no_std::Build;
 use crate::util::example_no_std::check_targets;
-use anyhow::Context;
 use clap::Parser;
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -14,8 +13,8 @@ use xshell::Shell;
 /// every one of the opt-levels that `check-panics` uses.
 const TARGET: &str = "thumbv7m-none-eabi";
 
-/// Extensions (as in `commands!`) that `example_no_std` ends up with, despite
-/// not having a `support_XXX` method for them.
+/// Extensions (as in `Command::from_packet`) that `example_no_std` ends up
+/// with, despite not having a `support_XXX` method for them.
 const IMPLICIT: [&str; 2] = ["base", "target_xml"];
 
 /// Check that protocol extensions which `example_no_std` doesn't implement get
@@ -40,24 +39,23 @@ impl Xtask for CheckDeadCode {
             .chain(IMPLICIT)
             .collect();
 
-        // the packets that belong to them, according to `commands!`
+        // the packets that belong to them, according to `Command::from_packet`
         let commands = fs_err::read_to_string(ctx.root.join("src/protocol/commands.rs"))?;
-        let packets = {
-            let (_, commands) = commands
-                .split_once("\ncommands! {\n")
-                .context("couldn't find the list of packets")?;
-            // `extension use 'a { "packet" => ..., }`
-            let block = Regex::new(r"(?m)^ +(\w+)[^{\n]*\{([^}]*)\}")?;
-            let packet = Regex::new(r#""([^"]+)" => "#)?;
-            block
-                .captures_iter(commands)
-                .map(|captures| captures.extract())
-                .filter(|(_, [extension, _])| extensions.contains(extension))
-                .flat_map(|(_, [_, body])| packet.captures_iter(body))
-                .map(|captures| captures.extract())
-                .map(|(_, [packet])| packet)
-                .collect::<BTreeSet<_>>()
+        // `packet!(buf, "packet" => SomeExtension::Packet);`
+        let packet = Regex::new(r#"packet!\([^"]*"([^"]+)" => (\w+)::"#)?;
+        let is_implemented = |name: &str| {
+            let name = name.to_lowercase();
+            extensions.iter().any(|ext| ext.replace('_', "") == name)
         };
+        let packets: BTreeSet<&str> = packet
+            .captures_iter(&commands)
+            .map(|captures| captures.extract())
+            .filter(|(_, [_, extension])| is_implemented(extension))
+            .map(|(_, [packet, _])| packet)
+            .collect();
+        if packets.is_empty() {
+            anyhow::bail!("couldn't find any packets in `Command::from_packet`");
+        }
 
         let elf = Build {
             features: Some("__dead_code_marker".into()),

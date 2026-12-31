@@ -12,7 +12,6 @@ use crate::protocol::SpecificThreadId;
 use crate::protocol::commands::ext::Base;
 use crate::target::TargetDescriptionXml;
 use crate::target::ext::base::BaseOps;
-use crate::target::ext::base::ResumeOps;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     #[inline(always)]
@@ -142,25 +141,12 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     res.write_str(";binary-upload+");
                 }
 
-                if let Some(resume_ops) = target.base_ops().resume_ops() {
-                    let (reverse_cont, reverse_step) = match resume_ops {
-                        ResumeOps::MultiThread(ops) => (
-                            ops.support_reverse_cont().is_some(),
-                            ops.support_reverse_step().is_some(),
-                        ),
-                        ResumeOps::SingleThread(ops) => (
-                            ops.support_reverse_cont().is_some(),
-                            ops.support_reverse_step().is_some(),
-                        ),
-                    };
+                if target.base_ops().reverse_cont().is_some() {
+                    res.write_str(";ReverseContinue+");
+                }
 
-                    if reverse_cont {
-                        res.write_str(";ReverseContinue+");
-                    }
-
-                    if reverse_step {
-                        res.write_str(";ReverseStep+");
-                    }
+                if target.base_ops().reverse_step().is_some() {
+                    res.write_str(";ReverseStep+");
                 }
 
                 if let Some(ops) = target.support_extended_mode() {

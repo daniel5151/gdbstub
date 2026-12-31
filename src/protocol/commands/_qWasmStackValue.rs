@@ -12,10 +12,6 @@ impl<'a> ParseCommand<'a> for qWasmStackValue<'a> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
         let (frame, index, buf) = parse_frame_and_index(buf)?;
-        Some(qWasmStackValue {
-            frame,
-            index,
-            buf,
-        })
+        Some(qWasmStackValue { frame, index, buf })
     }
 }
