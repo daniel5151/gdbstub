@@ -22,3 +22,10 @@ jobs:
       - uses: actions/checkout@v5
       - uses: r7kamura/rust-problem-matchers@v1
       - run: cargo xtask ci --install ${{ matrix.jobs }}
+
+  example_no_std-windows:
+    name: example_no_std (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo build --release --manifest-path example_no_std/Cargo.toml

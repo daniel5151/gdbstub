@@ -5,7 +5,15 @@ mod bare_metal;
 #[cfg(target_os = "none")]
 pub use bare_metal::*;
 
-#[cfg(not(target_os = "none"))]
+#[cfg(unix)]
 mod hosted;
-#[cfg(not(target_os = "none"))]
+#[cfg(unix)]
 pub use hosted::*;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+
+#[cfg(not(any(target_os = "none", unix, windows)))]
+compile_error!("example_no_std only supports bare-metal, Unix-like, and Windows hosts");

@@ -16,6 +16,9 @@ log = { version = "0.4", features = ["release_max_level_off"] }
 [target.'cfg(not(target_os = "none"))'.dependencies]
 libc = { version = "0.2", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Networking_WinSock"] }
+
 # the same as in the workspace, which this isn't a part of, as panic strategies
 # can only be set for an entire workspace
 [lints.rust]

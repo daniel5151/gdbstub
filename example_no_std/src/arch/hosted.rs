@@ -24,6 +24,7 @@ pub fn connect() -> Result<Conn, &'static str> {
             size_of_val(&on) as _,
         ) < 0
         {
+            libc::close(sock);
             return Err("could not set SO_REUSEADDR");
         }
 
@@ -32,14 +33,18 @@ pub fn connect() -> Result<Conn, &'static str> {
         addr.sin_port = 9001u16.to_be();
         addr.sin_addr.s_addr = libc::INADDR_LOOPBACK.to_be();
         if libc::bind(sock, (&raw const addr).cast(), size_of_val(&addr) as _) < 0 {
+            libc::close(sock);
             return Err("could not bind socket");
         }
 
         if libc::listen(sock, 1) < 0 {
+            libc::close(sock);
             return Err("could not open socket for listening");
         }
 
         let fd = libc::accept(sock, core::ptr::null_mut(), core::ptr::null_mut());
+        // The listener is no longer needed once a client has connected.
+        libc::close(sock);
         if fd < 0 {
             return Err("could not accept socket connection");
         }
@@ -53,6 +58,7 @@ pub fn connect() -> Result<Conn, &'static str> {
             size_of_val(&on) as _,
         ) < 0
         {
+            libc::close(fd);
             return Err("could not set TCP_NODELAY");
         }
 
@@ -87,12 +93,12 @@ impl Connection for Conn {
 
 pub fn print_str(s: &str) {
     unsafe {
-        libc::write(1, s.as_ptr().cast(), s.len());
+        libc::write(1, s.as_ptr().cast(), s.len() as _);
         libc::write(1, "\n".as_ptr().cast(), 1);
     }
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn main(_argc: isize, _argv: *const *const u8) -> isize {
-    crate::rust_main().map_or_else(|e| e as isize, |()| 0)
+extern "C" fn main(_argc: core::ffi::c_int, _argv: *const *const u8) -> core::ffi::c_int {
+    crate::rust_main().map_or_else(|e| e as core::ffi::c_int, |()| 0)
 }
