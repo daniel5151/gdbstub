@@ -75,7 +75,7 @@ Deferred parsing is also more error-prone: forgetting `args.done()?` would silen
 
 All six `qXfer` packets go through `QXferReadBase`, which is generic over the annex type. Outlining everything except annex parsing into a shared non-generic function saved 648-880 bytes in the full configuration over the starting baseline, but ran into two snags:
 
-- The minimal configuration only enables one `qXfer` packet (`target.xml`), so there's nothing to share — yet LLVM refused to inline the outlined helper, and returning a 4-tuple cost more than the outline saved (+207 B on `thumbv7m`).
+- The minimal configuration only enables one `qXfer` packet (`target.xml`), so there's nothing to share - yet LLVM refused to inline the outlined helper, and returning a 4-tuple cost more than the outline saved (+207 B on `thumbv7m`).
 - Once combined with the other landed changes, shrinking `from_packet` pushed `thumbv7m` and `x86_64` [over the inlining cliff](#the-inlining-cliff).
 
 If you only target RISC-V with most `qXfer` extensions enabled, outlining wins; otherwise it regresses.
@@ -86,13 +86,13 @@ If you only target RISC-V with most `qXfer` extensions enabled, outlining wins; 
 
 ### Exact-match zero-arg packets
 
-23 packets take no arguments; today they match by prefix and then verify that the remaining body is empty. Matching exact length upfront would eliminate those trailing emptiness checks — and would naturally prevent `qCRC` from colliding with `qC`, removing the [special case in `_qCRC.rs`](../src/protocol/commands/_qCRC.rs).
+23 packets take no arguments; today they match by prefix and then verify that the remaining body is empty. Matching exact length upfront would eliminate those trailing emptiness checks - and would naturally prevent `qCRC` from colliding with `qC`, removing the [special case in `_qCRC.rs`](../src/protocol/commands/_qCRC.rs).
 
 In practice, the size results were mixed on minimal builds and flat or worse on full builds, which isn't enough to justify complicating the `commands!` macro with two matching modes.
 
 ### Removing `DecodeHexError`
 
-`decode_hex` returns `Result<_, DecodeHexError>`, and every packet parser immediately discards the error with `.ok()`. Switching it to return `Option` directly made no meaningful difference — there's only one copy of `decode_hex_u64`, and callers only branch on the discriminant either way.
+`decode_hex` returns `Result<_, DecodeHexError>`, and every packet parser immediately discards the error with `.ok()`. Switching it to return `Option` directly made no meaningful difference - there's only one copy of `decode_hex_u64`, and callers only branch on the discriminant either way.
 
 ### Responding to malformed packets
 
@@ -118,7 +118,7 @@ Shrink `from_packet` just enough to slip below LLVM's inlining threshold while `
 
 We hit [this exact same effect](command_dispatch_exploration.md#forcing-llvm-to-inline) earlier when explicitly forcing `from_packet` to inline; here LLVM tripped over it on its own.
 
-Marking `Command::from_packet` as `#[inline(never)]` avoids the cliff — with it, the shared `qXfer` parser saves 428-512 bytes in the full build instead of regressing by up to 3.8 KB. Unfortunately, `#[inline(never)]` hurts minimal builds by 780 B (`thumbv7m`), 637 B (`riscv32imc`), and 1,540 B (`x86_64`) — wiping out more than everything in this doc saves. We kept LLVM's default behavior and left a `DEVNOTE` on `Command::from_packet`.
+Marking `Command::from_packet` as `#[inline(never)]` avoids the cliff - with it, the shared `qXfer` parser saves 428-512 bytes in the full build instead of regressing by up to 3.8 KB. Unfortunately, `#[inline(never)]` hurts minimal builds by 780 B (`thumbv7m`), 637 B (`riscv32imc`), and 1,540 B (`x86_64`) - wiping out more than everything in this doc saves. We kept LLVM's default behavior and left a `DEVNOTE` on `Command::from_packet`.
 
 Right now, the full configuration barely stays on the right side of the cliff; stubs enabling _most_ (but not all) extensions could still land on the wrong side.
 
@@ -138,4 +138,4 @@ Both `ResponseWriter` and the packet parsers had `?` after almost every call. In
 
 #### Smaller functions don't always yield smaller binaries
 
-When a refactoring that obviously removes code unexpectedly adds ~4 KB, check symbol sizes — an inlining heuristic probably flipped.
+When a refactoring that obviously removes code unexpectedly adds ~4 KB, check symbol sizes - an inlining heuristic probably flipped.

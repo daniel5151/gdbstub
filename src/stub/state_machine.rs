@@ -536,7 +536,7 @@ impl CurrentState {
 /// on [`GdbStubState`] itself) to reclaim the `StateToken`.
 // NOTE: do NOT derive `Clone`, `Copy`, or `Default`!
 //
-// DEVNOTE: this isn't 100% bulletproof — nothing ties a `StateToken` to the
+// DEVNOTE: this isn't 100% bulletproof - nothing ties a `StateToken` to the
 // specific `GdbStubStateMachine` instance it came from, so creating a second
 // throwaway stub would technically let you forge a token. Since the actual
 // state lives inside `GdbStubStateMachine`, the worst consequence is driving a

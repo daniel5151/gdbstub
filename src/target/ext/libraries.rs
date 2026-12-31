@@ -44,7 +44,7 @@ pub trait LibrariesSvr4: Target {
     /// [`XmlRequest::raw_document`] instead (see the [GDB Documentation] for
     /// the XML schema).
     ///
-    /// Always write the complete document — `gdbstub` handles chunked `qXfer`
+    /// Always write the complete document - `gdbstub` handles chunked `qXfer`
     /// transfers automatically. See [`XmlRequest`] for caching guidance.
     ///
     /// [GDB Documentation]: https://sourceware.org/gdb/current/onlinedocs/gdb.html/Library-List-Format-for-SVR4-Targets.html
@@ -95,7 +95,7 @@ pub trait Libraries: Target {
     /// If you already have a pre-built XML document, use
     /// [`XmlRequest::raw_document`] instead.
     ///
-    /// Always write the complete document — `gdbstub` handles chunked `qXfer`
+    /// Always write the complete document - `gdbstub` handles chunked `qXfer`
     /// transfers automatically. See [`XmlRequest`] for caching guidance.
     ///
     /// [GDB Documentation]: https://sourceware.org/gdb/current/onlinedocs/gdb.html/Library-List-Format.html

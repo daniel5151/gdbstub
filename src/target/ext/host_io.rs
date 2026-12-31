@@ -243,7 +243,7 @@ impl<'a> HostIoOutput<'a> {
     /// directly to the connection rather than copied into the packet buffer).
     ///
     /// _Note:_ Calling this transmits the response immediately, so call it only
-    /// once the payload is ready and you are returning `Ok(token)` — do not
+    /// once the payload is ready and you are returning `Ok(token)` - do not
     /// return [`HostIoError::Errno`] afterward.
     pub fn write(self, data: &[u8]) -> HostIoToken<'a> {
         // DEVNOTE: Nothing prevents a buggy target from calling `output.write`

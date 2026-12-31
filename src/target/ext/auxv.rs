@@ -7,7 +7,7 @@ use crate::util::window::Window;
 pub trait Auxv: Target {
     /// Write the target's auxiliary vector.
     ///
-    /// Always write the complete vector — `gdbstub` handles chunked `qXfer`
+    /// Always write the complete vector - `gdbstub` handles chunked `qXfer`
     /// transfers automatically.
     fn get_auxv(&mut self, auxv: &mut AuxvWriter<'_>) -> TargetResult<(), Self>;
 }

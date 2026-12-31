@@ -2,7 +2,7 @@
 //!
 //! `core`'s slice splitters are generic over a predicate closure. Since every
 //! closure has a distinct anonymous type, each call site monomorphizes its own
-//! copy of the iterator — which adds up quickly across ~40 packet parsers.
+//! copy of the iterator - which adds up quickly across ~40 packet parsers.
 
 use crate::protocol::common::hex::decode_hex;
 use crate::protocol::common::hex::decode_hex_buf;

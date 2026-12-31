@@ -16,7 +16,7 @@ pub trait ExecFile: Target {
     /// If `pid` is `None`, write the filename corresponding to the currently
     /// executing process.
     ///
-    /// Always write the complete path — `gdbstub` handles chunked `qXfer`
+    /// Always write the complete path - `gdbstub` handles chunked `qXfer`
     /// transfers automatically.
     fn get_exec_file(
         &mut self,

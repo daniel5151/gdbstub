@@ -42,7 +42,7 @@ pub trait MemoryMap: Target {
     /// [`XmlRequest::raw_document`] instead (see the [GDB Documentation] for
     /// the XML schema).
     ///
-    /// Always write the complete document — `gdbstub` handles chunked `qXfer`
+    /// Always write the complete document - `gdbstub` handles chunked `qXfer`
     /// transfers automatically. See [`XmlRequest`] for caching guidance.
     ///
     /// [GDB Documentation]: https://sourceware.org/gdb/onlinedocs/gdb/Memory-Map-Format.html

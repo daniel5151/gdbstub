@@ -7,16 +7,16 @@ use crate::util::window::Window;
 /// Passed to XML-producing [`Target`](crate::target::Target) extensions such as
 /// [`MemoryMap`], [`Libraries`], and [`LibrariesSvr4`].
 ///
-/// Always write the _entire_ document — `gdbstub` automatically handles chunked
+/// Always write the _entire_ document - `gdbstub` automatically handles chunked
 /// `qXfer` transfers behind the scenes.
 ///
 /// There are three ways to respond to an `XmlRequest`:
 ///
-/// - [`raw_document`](Self::raw_document) — send a static or pre-built XML
+/// - [`raw_document`](Self::raw_document) - send a static or pre-built XML
 ///   document as-is (e.g: an `include_str!`-ed constant).
-/// - [`without_cache`](Self::without_cache) — stream a dynamically generated
+/// - [`without_cache`](Self::without_cache) - stream a dynamically generated
 ///   document with zero extra RAM or heap allocation.
-/// - [`with_cache`](Self::with_cache) — generate a document once and cache it
+/// - [`with_cache`](Self::with_cache) - generate a document once and cache it
 ///   in an [`XmlCache`] until invalidated.
 ///
 /// ## Choosing between `without_cache` and `with_cache`
@@ -79,7 +79,7 @@ impl<'a> XmlRequest<'a> {
     ///
     /// _Note:_ `raw_document` performs no validation or XML escaping. You are
     /// responsible for supplying well-formed XML (including escaping characters
-    /// like `&` or `<` in dynamic strings such as library paths) — debuggers
+    /// like `&` or `<` in dynamic strings such as library paths) - debuggers
     /// typically reject the entire document on any syntax error.
     ///
     /// If the document is built dynamically, store it rather than rebuilding it
@@ -147,7 +147,7 @@ impl<'a> XmlRequest<'a> {
     /// Keep in mind:
     ///
     /// - **Buffer sizing:** fixed-size buffers (`[u8; N]`, `&mut [u8]`) must be
-    ///   large enough to hold the entire document — leave headroom if the
+    ///   large enough to hold the entire document - leave headroom if the
     ///   document can grow (e.g: as additional shared libraries are loaded).
     ///   Growable storage like `Vec<u8>` resizes automatically.
     /// - **Invalidation:** call [`XmlCache::invalidate`] whenever the
@@ -328,7 +328,7 @@ impl XmlWriter<'_> {
 /// [`XmlRequest::with_cache`].
 ///
 /// Pass this to a format-specific XML builder (just like [`XmlWriter`]), then
-/// call [`finish`](Self::finish) once the document is complete — nothing is
+/// call [`finish`](Self::finish) once the document is complete - nothing is
 /// cached or sent until `finish` is called.
 pub struct CachedXmlWriter<'a> {
     // writes into cache storage, or directly to the packet window on fallback
@@ -424,7 +424,7 @@ impl<S: XmlStorage> XmlCache<S> {
     ///
     /// If the debugger is partway through reading the previous snapshot, that
     /// transfer will still finish cleanly from the old buffer before
-    /// regenerating. This makes it safe to call `invalidate` at any time —
+    /// regenerating. This makes it safe to call `invalidate` at any time -
     /// including conditionally right before [`XmlRequest::with_cache`]:
     ///
     /// ```
@@ -533,7 +533,7 @@ pub trait XmlStorage {
     /// the document.
     ///
     /// Typically [`XmlCacheTooSmall`] for fixed-size storage, or [`Infallible`]
-    /// for growable storage — both convert into
+    /// for growable storage - both convert into
     /// [`TargetError`](crate::target::TargetError) via `?`.
     ///
     /// [`Infallible`]: core::convert::Infallible

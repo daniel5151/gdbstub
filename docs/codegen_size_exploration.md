@@ -61,7 +61,7 @@ _(Delta in bytes: minimal / full.)_
 
 `ResponseWriter` forwards every byte to `Connection::write` as soon as it's produced. Over a UART that's fine, but over a `TcpStream` every byte becomes its own syscall: in a short GDB session against the `armv4t` example, `strace` recorded 13,042 `sendto` calls, 12,701 of which sent a single byte. With `TCP_NODELAY` enabled, many of those can go out as individual TCP packets.
 
-`Connection` already provides `write_all`, though nothing in `gdbstub` calls it today. Adding a small stack buffer to `ResponseWriter` and flushing via `write_all` simplifies a couple of things — the buffer can be pre-seeded with `$` (eliminating the `STARTED` check), and write errors only need checking on flush.
+`Connection` already provides `write_all`, though nothing in `gdbstub` calls it today. Adding a small stack buffer to `ResponseWriter` and flushing via `write_all` simplifies a couple of things - the buffer can be pre-seeded with `$` (eliminating the `STARTED` check), and write errors only need checking on flush.
 
 Unfortunately, the extra buffering logic, buffer zeroing, bounds checks, and `write_all` machinery outweigh those savings across every configuration, while also increasing stack usage.
 
@@ -73,7 +73,7 @@ _Open question:_ Should `gdbstub` provide a buffered wrapper for `TcpStream`/`Un
 
 When a target overrides `Target::use_rle()` to return `false`, you might expect RLE encoding to be dead-code-eliminated like other `Target` knobs. In practice it isn't: `use_rle()` is read when constructing `ResponseWriter` and stored as a bitflag, and by the time `ResponseWriter::write` executes, LLVM can no longer constant-propagate it.
 
-To measure the upper bound, we hard-coded the RLE branch to `false`. Surprisingly, the binary initially got _larger_ by 970-1,864 bytes — without RLE, `ResponseWriter::write` became small enough for LLVM to inline into its callers. Adding `#[inline(never)]` recovered the ~200-byte savings shown in the table.
+To measure the upper bound, we hard-coded the RLE branch to `false`. Surprisingly, the binary initially got _larger_ by 970-1,864 bytes - without RLE, `ResponseWriter::write` became small enough for LLVM to inline into its callers. Adding `#[inline(never)]` recovered the ~200-byte savings shown in the table.
 
 Achieving that cleanly for users would require one of:
 
@@ -87,7 +87,7 @@ Since there's rarely any reason to disable RLE in the first place (as documented
 
 `RecvPacketStateMachine` already inspects every incoming byte, so it could accumulate the checksum incrementally instead of letting `PacketBuf::new` loop over the body a second time.
 
-That removes one loop, but adds another field to load, update, and store on every received byte. On `thumbv7m`, the checksum loop in `PacketBuf::new` compiles down to just 4 instructions — hard to beat. The full configuration broke even, while the minimal configuration grew by up to 361 bytes.
+That removes one loop, but adds another field to load, update, and store on every received byte. On `thumbv7m`, the checksum loop in `PacketBuf::new` compiles down to just 4 instructions - hard to beat. The full configuration broke even, while the minimal configuration grew by up to 361 bytes.
 
 Keeping the packet length so we don't re-scan for `#` turned out to be the part worth keeping.
 
@@ -103,11 +103,11 @@ By contrast, replacing `slice::split` saved 272-408 bytes even in the minimal bu
 
 `decode_hex` landed in the middle: initially a wash, but after the other cleanups it saves 73 bytes (`thumbv7m`) and 106 bytes (`riscv32imc`) in the minimal build while staying roughly neutral in the full build.
 
-`#[inline(never)]` on `write_str` is the closest call here — if you're building a stub with most extensions enabled and need to shave off another ~1-2 KB, it's the easiest knob to try first.
+`#[inline(never)]` on `write_str` is the closest call here - if you're building a stub with most extensions enabled and need to shave off another ~1-2 KB, it's the easiest knob to try first.
 
 ### Eliminating struct padding in copies
 
-Before the `&mut` refactor, every method on `GdbStubStateMachine` consumed and returned `self` by value. LLVM frequently lowered those moves into field-by-field loads and stores — including padding bytes (e.g: moving 3 unused bytes after a `u8` via extra loads/stores).
+Before the `&mut` refactor, every method on `GdbStubStateMachine` consumed and returned `self` by value. LLVM frequently lowered those moves into field-by-field loads and stores - including padding bytes (e.g: moving 3 unused bytes after a `u8` via extra loads/stores).
 
 Removing the padding in `GdbStubStateMachine`'s sub-structs yielded surprising gains over the starting baseline (minimal / full):
 
@@ -119,7 +119,7 @@ Removing the padding in `GdbStubStateMachine`'s sub-structs yielded surprising g
 
 † `[u8; 7]` on 64-bit targets.
 
-`#[repr(packed)]` can't be applied to `GdbStubStateMachine` itself (since `borrow_conn` returns `&mut C`), and packing inner structs forces unaligned accesses to `usize` fields — fine on `x86_64`, but costly on embedded targets.
+`#[repr(packed)]` can't be applied to `GdbStubStateMachine` itself (since `borrow_conn` returns `&mut C`), and packing inner structs forces unaligned accesses to `usize` fields - fine on `x86_64`, but costly on embedded targets.
 
 While saving 1.8+ KB from a two-line field tweak is striking, the real root cause was copying the state machine at all. Once the state machine stopped moving by value, field widths stopped mattering (within ±16 bytes).
 
@@ -127,13 +127,13 @@ While saving 1.8+ KB from a two-line field tweak is striking, the real root caus
 
 Our first attempt to avoid copying the state machine kept the consuming enum API intact, but stored all state inside a caller-provided "slot" struct borrowed as `&'a mut` by each enum variant.
 
-This achieved similar code-size wins to the final design — saving 4.5 KB (`thumbv7m`) and 11.2 KB (`x86_64`) in the full configuration over the starting baseline — but was awkward ergonomically. Because the slot had to outlive the state machine, they couldn't live together in the same struct, forcing interrupt-driven stubs to juggle two `static`s instead of one. Driving `GdbStubStateMachine` via `&mut` avoids that entirely: the state machine still owns its state, and only the short-lived `GdbStubState` enum borrows it.
+This achieved similar code-size wins to the final design - saving 4.5 KB (`thumbv7m`) and 11.2 KB (`x86_64`) in the full configuration over the starting baseline - but was awkward ergonomically. Because the slot had to outlive the state machine, they couldn't live together in the same struct, forcing interrupt-driven stubs to juggle two `static`s instead of one. Driving `GdbStubStateMachine` via `&mut` avoids that entirely: the state machine still owns its state, and only the short-lived `GdbStubState` enum borrows it.
 
 ### Typestates without a `StateToken`
 
 Our second prototype matched the final `&mut` API, minus `StateToken`: transition methods simply returned `Result<(), _>`. It was the simplest API to call (interrupt handlers wouldn't even need an `Option<StateToken>` to `.take()`), but gave up compile-time enforcement. Nothing stopped a caller from calling `state()` again after an error or forgetting `StopReasonReporter::done()` (beyond a `#[must_use]` warning).
 
-Fortunately, we don't have to make that tradeoff. Typestate enforcement only requires consuming and returning _a_ linear value — it doesn't have to carry the state machine's payload. Because `StateToken` is a ZST, `Result<StateToken, _>` compiles to identical machine code as `Result<(), _>` (byte-for-byte identical on `thumbv7m` and `riscv32imc`).
+Fortunately, we don't have to make that tradeoff. Typestate enforcement only requires consuming and returning _a_ linear value - it doesn't have to carry the state machine's payload. Because `StateToken` is a ZST, `Result<StateToken, _>` compiles to identical machine code as `Result<(), _>` (byte-for-byte identical on `thumbv7m` and `riscv32imc`).
 
 The one invariant it doesn't enforce is tying a token to a specific state machine instance if a program runs multiple stubs concurrently. Since the current state still lives inside `GdbStubStateMachine`, mixing tokens can't forge an invalid state transition, only resume a stub past an error or incomplete step.
 

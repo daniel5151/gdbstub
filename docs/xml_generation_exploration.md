@@ -9,7 +9,7 @@ Several GDB RSP packets boil down to "serve an XML document": memory maps, both 
 - Compared to `write!` + the old `(offset, length, buf)` API, this saves 2.3-3.1 KB of binary size.
 - Targets serving pre-built static XML pay at most ~100 bytes over the old API, regardless of how many `qXfer` extensions they enable.
 - When collecting the underlying data is expensive, `XmlCache` caches the rendered document across chunks and queries.
-- Generating target description XML (`target.xml`) programmatically doesn't save any space on its own — a stripped static string is just as small. (It has since become worth it for other reasons. See [register_table_exploration.md](register_table_exploration.md).)
+- Generating target description XML (`target.xml`) programmatically doesn't save any space on its own - a stripped static string is just as small. (It has since become worth it for other reasons. See [register_table_exploration.md](register_table_exploration.md).)
 
 ## Context: Why This Seemed Tricky at First
 
@@ -17,7 +17,7 @@ GDB reads XML documents via `qXfer` packets carrying an `offset` and `length`. A
 
 Skipping `offset` bytes turns out to be trivial: maintain a running byte counter and ignore writes until the stream reaches the `[offset..offset + length]` window.
 
-Total length isn't a hurdle at all. The `qXfer` wire format never transmits a total length — replies only prefix the chunk with `m` ("more data follows") or `l` ("last chunk"). Since `gdbstub` buffers each chunk into the unused tail of the packet buffer (just as targets did before) before framing and sending the reply, we naturally know once the target returns whether any bytes extended past the window.
+Total length isn't a hurdle at all. The `qXfer` wire format never transmits a total length - replies only prefix the chunk with `m` ("more data follows") or `l` ("last chunk"). Since `gdbstub` buffers each chunk into the unused tail of the packet buffer (just as targets did before) before framing and sending the reply, we naturally know once the target returns whether any bytes extended past the window.
 
 As a bonus, this eliminates a wasted round-trip: `l` is allowed to carry payload data, which `gdbstub` never took advantage of before. Previously, `gdbstub` replied with `m<data>` even for the final chunk, forcing GDB to send a second `qXfer` packet just to receive an empty `l`.
 
@@ -59,7 +59,7 @@ Targets serving static XML shouldn't pay a steep tax for an API designed around 
 
 _(Delta in bytes vs. the old API. Unlike elsewhere in this doc, the `qXfer` extensions in the full configuration serve static documents instead of having opaque stub bodies.)_
 
-The overhead is small and essentially fixed — each additional extension offsets its share by dropping its own copy/offset boilerplate, while gaining `l`-chunk EOF signaling and eliminating offset bugs. See [Avoiding the static-document overhead](#avoiding-the-static-document-overhead) for attempts at getting rid of the rest.
+The overhead is small and essentially fixed - each additional extension offsets its share by dropping its own copy/offset boilerplate, while gaining `l`-chunk EOF signaling and eliminating offset bugs. See [Avoiding the static-document overhead](#avoiding-the-static-document-overhead) for attempts at getting rid of the rest.
 
 A few implementation details that affected static-document size:
 
@@ -74,7 +74,7 @@ A few implementation details that affected static-document size:
 
 ### Using `write!`
 
-The most obvious API is implementing `core::fmt::Write` on `XmlWriter` and letting users format XML with `write!`. Unfortunately, `core::fmt` is notoriously heavy on code size (~650 bytes on `thumbv7m` just from a single `{}` formatting a `&str`), and it provides no XML escaping — so `XmlWriter` intentionally does _not_ implement `fmt::Write`.
+The most obvious API is implementing `core::fmt::Write` on `XmlWriter` and letting users format XML with `write!`. Unfortunately, `core::fmt` is notoriously heavy on code size (~650 bytes on `thumbv7m` just from a single `{}` formatting a `&str`), and it provides no XML escaping - so `XmlWriter` intentionally does _not_ implement `fmt::Write`.
 
 ### Keeping the old API
 
@@ -104,7 +104,7 @@ While these hide XML completely, all three produced larger binaries than `XmlWri
 
 `XmlWriter` could theoretically stream bytes in the `[offset..offset + length]` window straight to `Connection::write` without using the packet buffer at all. Code size was mixed across architectures, but two protocol constraints rule it out:
 
-1. **Error handling:** if a target fails partway through generating a library list, half the packet is already on the wire — too late to send an `E..` error reply.
+1. **Error handling:** if a target fails partway through generating a library list, half the packet is already on the wire - too late to send an `E..` error reply.
 2. **Final-chunk signaling:** `m` vs. `l` must be written before the first payload byte, reintroducing the extra trailing `qXfer` round-trip.
 
 ### Writing one byte at a time
@@ -119,7 +119,7 @@ The tradeoff is speed, as the loop also has to walk over all bytes outside of th
 
 The typed builders (`MemoryMapXml`, `LibrariesXml`, `LibrariesSvr4Xml`) require an explicit `.finish()` call to emit their closing XML tag.
 
-Earlier prototypes emitted the closing tag in `Drop` (a-la `ConsoleOutput`). While convenient, `Drop` delays closing the tag until scope exit — forcing ugly explicit `drop(map)` calls before `CachedXmlWriter::finish()` whenever caching is used.
+Earlier prototypes emitted the closing tag in `Drop` (a-la `ConsoleOutput`). While convenient, `Drop` delays closing the tag until scope exit - forcing ugly explicit `drop(map)` calls before `CachedXmlWriter::finish()` whenever caching is used.
 
 Making builder methods take `self` by value (matching `StopReasonReporter`) lets us attach `#[must_use]` so dropping an unfinished builder warns at compile time. It won't catch every pattern (e.g: mutating a `let mut` binding in a loop), though forgetting `.finish()` fails loudly at runtime (`no element found` in GDB).
 
@@ -192,7 +192,7 @@ Measured on `example_no_std` generating both a memory map and a library list:
 
 _(Delta in bytes vs. no caching support: uncached target / cached target. The first two rows predate `invalidate()`, which adds ~50 bytes.)_
 
-The closure API was smallest and avoided a separate `finish()` call (returning `Result` from the closure instead), at the cost of extra nesting. Teeing writes inside `XmlWriter` made `Vec` growth simpler, but forced every write to check whether a cache was active — taxing uncached targets by 540-815 bytes.
+The closure API was smallest and avoided a separate `finish()` call (returning `Result` from the closure instead), at the cost of extra nesting. Teeing writes inside `XmlWriter` made `Vec` growth simpler, but forced every write to check whether a cache was active - taxing uncached targets by 540-815 bytes.
 
 Returning a dedicated `CachedXmlWriter` keeps `XmlWriter` completely unaware of caching: it writes directly into the cache buffer and copies the requested slice into the packet window on `finish()`, costing 0 bytes for targets that don't use caching.
 
@@ -223,7 +223,7 @@ Because LLDB requires every register to be listed explicitly ([#148](https://git
 
 _(Total/delta in bytes.)_
 
-At best, a builder only ties a minified static string — while falling far short of full `target.xml` expressiveness (custom vector/union/flag types, XInclude, etc...). Targets that genuinely need dynamic target descriptions can build them and pass them via `XmlRequest::raw_document`.
+At best, a builder only ties a minified static string - while falling far short of full `target.xml` expressiveness (custom vector/union/flag types, XInclude, etc...). Targets that genuinely need dynamic target descriptions can build them and pass them via `XmlRequest::raw_document`.
 
 ### Uppercase register names in LLDB
 
@@ -233,7 +233,7 @@ LLDB fails to recognize the program counter if a target description names it `PC
 
 #### Account for `memcpy` in size benchmarks
 
-Early on, unbuffered streaming appeared to save >500 bytes on `thumbv7m` — purely because it happened to be the only prototype that didn't pull `memcpy` (694 bytes) into `example_no_std`. Almost every real firmware binary already links `memcpy`, so once we ensured every build linked `memcpy`, that apparent 500-byte win flipped to a 148-byte regression.
+Early on, unbuffered streaming appeared to save >500 bytes on `thumbv7m` - purely because it happened to be the only prototype that didn't pull `memcpy` (694 bytes) into `example_no_std`. Almost every real firmware binary already links `memcpy`, so once we ensured every build linked `memcpy`, that apparent 500-byte win flipped to a 148-byte regression.
 
 #### Rejected ideas are worth revisiting
 
@@ -241,7 +241,7 @@ Writing one byte at a time went from the worst `Window::write` implementation to
 
 #### Not everything repetitive is worth generating
 
-Memory maps and library lists vary dynamically per target, so typed builders pull real weight. CPU register layouts are static — shipping minified `target.xml` strings is simpler and just as compact.
+Memory maps and library lists vary dynamically per target, so typed builders pull real weight. CPU register layouts are static - shipping minified `target.xml` strings is simpler and just as compact.
 
 ## Open Questions
 
