@@ -126,15 +126,14 @@ pub mod run_blocking {
 
         /// Invoked when the GDB client sends a Ctrl-C interrupt.
         ///
+        /// Implementations should notify the `target` of the interrupt request,
+        /// and arrange for it to be stopped (at its earliest convenience).
+        ///
         /// Stubs are not required to recognize this interrupt mechanism, and
         /// the precise meaning associated with receipt of the interrupt is
-        /// implementation defined, so leaving this method as the default no-op
-        /// is reasonable (though, given the utility of supporting Ctrl-C
-        /// interrupts - this is not advised).
-        ///
-        /// To support interrupts, override this method with logic to notify
-        /// the `target` of the interrupt request, and arrange for it to be
-        /// stopped (at it's earliest convenience).
+        /// implementation defined. It is perfectly valid to return `Ok(())`
+        /// without actually doing anything (though, given the utility of
+        /// supporting Ctrl-C interrupts - this is not advised).
         ///
         /// The specifics of "arranging for it to be stopped" will vary between
         /// targets. For example:
@@ -146,20 +145,17 @@ pub mod run_blocking {
         /// 2. In targets that run asynchronously from the `BlockingEventLoop`
         ///    (such as those running on separate threads), `on_interrupt()`
         ///    might send a "message" to the target to "inject" the interrupt
-        ///    (e.g: over a chanel, via a shared atomic, etc...), and return
+        ///    (e.g: over a channel, via a shared atomic, etc...), and return
         ///    from the method. At this point, the target can then process the
-        ///    interrupt at its leisure, reporting the event via an
-        ///    `Event::StopReason` in `wait_for_stop_reason()` as usual.
+        ///    interrupt at its leisure, reporting the event via
+        ///    [`SimpleStub::report_stop`] in `wait_for_stop_reason()` as usual.
         ///
         /// _Suggestion_: If you're unsure which stop reason to report in
         /// response to a ctrl-c interrupt, [`Signal::SIGINT`] may be a sensible
         /// default.
         ///
         /// [`Signal::SIGINT`]: crate::common::Signal::SIGINT
-        fn on_interrupt(target: &mut Self::Target) -> Result<(), <Self::Target as Target>::Error> {
-            let _ = target;
-            Ok(())
-        }
+        fn on_interrupt(target: &mut Self::Target) -> Result<(), <Self::Target as Target>::Error>;
     }
 
     /// Error value returned by the `wait_for_stop_reason` closure in
