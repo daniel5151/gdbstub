@@ -262,6 +262,7 @@ pub mod auxv;
 pub mod base;
 pub mod breakpoints;
 pub mod catch_syscalls;
+pub mod error_messages;
 pub mod exec_file;
 pub mod extended_mode;
 pub mod flash;

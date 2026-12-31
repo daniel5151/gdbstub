@@ -32,9 +32,12 @@ use gdbstub::target::TargetError;
 use gdbstub::target::TargetResult;
 use gdbstub::target::ext;
 use gdbstub::target::ext::base::BaseOps;
+use gdbstub::target::ext::error_messages::ErrorMessageWriter;
+use gdbstub::target::ext::error_messages::ErrorMessages;
 use gdbstub::target::ext::section_offsets::Offsets;
 use gdbstub_arch::arm::Armv4t;
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::ops::Range;
 
 use crate::log::log_call;
@@ -87,6 +90,8 @@ pub struct Config {
     /// Have anything that's likely to fail on real hardware (e.g: setting
     /// breakpoints) fail with this message. Includes `unmapped`.
     pub fail: Option<&'static str>,
+    /// Report the message via `ErrorMessages`, instead of `TargetError`.
+    pub error_messages_ext: bool,
 
     // ---- on by default ---- //
     pub no_ack_mode: bool,
@@ -140,6 +145,7 @@ impl Default for Config {
             threads: Threads::Single,
             unmapped: 0..0,
             fail: None,
+            error_messages_ext: false,
 
             no_ack_mode: true,
             rle: true,
@@ -199,6 +205,8 @@ pub struct TestTarget {
     /// Paths of open files. The fd is the index.
     fds: Vec<Option<String>>,
     trace: tracepoints::Trace,
+    /// See [`Config::error_messages_ext`].
+    last_error: Option<&'static str>,
 }
 
 impl TestTarget {
@@ -228,6 +236,7 @@ impl TestTarget {
                 .collect(),
             fds: vec![],
             trace: Default::default(),
+            last_error: None,
             cfg,
         };
         target.reset();
@@ -258,6 +267,10 @@ impl TestTarget {
     /// See [`Config::fail`].
     fn check_fail(&mut self) -> TargetResult<(), Self> {
         match self.cfg.fail {
+            Some(msg) if self.cfg.error_messages_ext => {
+                self.last_error = Some(msg);
+                Err(TargetError::Errno(EFAULT))
+            }
             Some(msg) => Err(TargetError::errno_with_msg(EFAULT, msg)),
             None => Ok(()),
         }
@@ -294,6 +307,15 @@ macro_rules! support {
     };
 }
 use support;
+
+impl ErrorMessages for TestTarget {
+    fn error_message(&mut self, code: u8, msg: &mut ErrorMessageWriter<'_>) {
+        if let Some(err) = self.last_error.take() {
+            // in multiple parts, on purpose
+            let _ = write!(msg, "{err} ({code})");
+        }
+    }
+}
 
 impl Target for TestTarget {
     type Arch = Armv4t;
@@ -370,6 +392,9 @@ impl Target for TestTarget {
 
         #[|cfg: &Config| cfg.files.is_some()]
         fn support_host_io -> ext::host_io::HostIoOps<'_, Self>;
+
+        #[|cfg: &Config| cfg.error_messages_ext]
+        fn support_error_messages -> ext::error_messages::ErrorMessagesOps<'_, Self>;
 
         #[|cfg: &Config| cfg.exec_file.is_some()]
         fn support_exec_file -> ext::exec_file::ExecFileOps<'_, Self>;

@@ -213,8 +213,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                     // HACK: handling this "dummy" error is required as part of
                     // the `TargetResultExt::handle_error()` machinery.
                     Err(InternalError::NonFatalError(code)) => {
-                        res.write_str("E");
-                        res.write_num(code);
+                        self.write_error(&mut res, target, code);
                         None
                     }
                     #[cfg(feature = "alloc")]
@@ -351,7 +350,6 @@ impl ProtocolFeatures {
     }
 
     #[inline(always)]
-    #[cfg_attr(not(feature = "alloc"), allow(dead_code))]
     fn gdb_error_message(&self) -> bool {
         self.contains(ProtocolFeatures::GDB_ERROR_MESSAGE)
     }
@@ -362,7 +360,6 @@ impl ProtocolFeatures {
     }
 
     #[inline(always)]
-    #[cfg_attr(not(feature = "alloc"), allow(dead_code))]
     fn lldb_error_strings(&self) -> bool {
         self.contains(ProtocolFeatures::LLDB_ERROR_STRINGS)
     }

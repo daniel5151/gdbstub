@@ -473,7 +473,8 @@ pub enum TargetDescriptionXml {
 /// Whether errors might come with a message.
 #[inline(always)]
 pub(crate) fn has_error_messages(target: &mut impl Target) -> bool {
-    cfg!(feature = "alloc") && target.use_error_messages()
+    target.use_error_messages()
+        && (cfg!(feature = "alloc") || target.support_error_messages().is_some())
 }
 
 /// Whether to respond to `qRegisterInfo`.
@@ -690,11 +691,12 @@ pub trait Target {
     ///
     /// By default, this method returns `true`.
     ///
-    /// If disabled, only the error code is sent. See
-    /// [`TargetError::ErrnoWithMsg`].
+    /// If disabled, only the error code is sent.
     ///
-    /// This has no effect if the `alloc` feature is disabled, as there's no way
-    /// to return an error message to begin with.
+    /// There are two ways to come up with a message:
+    ///
+    /// - `TargetError::errno_with_msg` (requires the `alloc` feature)
+    /// - [`Target::support_error_messages`]
     #[inline(always)]
     fn use_error_messages(&self) -> bool {
         true
@@ -934,6 +936,14 @@ pub trait Target {
         None
     }
 
+    /// Support for describing errors using text, without having to allocate.
+    #[inline(always)]
+    fn support_error_messages(
+        &mut self,
+    ) -> Option<ext::error_messages::ErrorMessagesOps<'_, Self>> {
+        None
+    }
+
     /// Support for reading the current exec-file.
     #[inline(always)]
     fn support_exec_file(&mut self) -> Option<ext::exec_file::ExecFileOps<'_, Self>> {
@@ -1043,6 +1053,7 @@ macro_rules! impl_dyn_target {
             __delegate_support!(auxv);
             __delegate_support!(breakpoints);
             __delegate_support!(catch_syscalls);
+            __delegate_support!(error_messages);
             __delegate_support!(exec_file);
             __delegate_support!(extended_mode);
             __delegate!(fn support_flash_operations(&mut self) -> Option<ext::flash::FlashOps<'_, Self>>);

@@ -264,3 +264,47 @@ fn disabled_by_target() {
     )
     .sends(CODE_ONLY);
 }
+
+#[test]
+fn ext() {
+    let config = |fail| Config {
+        fail,
+        error_messages_ext: true,
+        rle: false,
+        ..config(MSG)
+    };
+    let msg = format!("{MSG} (14)");
+
+    let mut s = Session::lldb(config(Some(MSG)));
+    transcript!(
+        s,
+        "
+        !> memory read {UNMAPPED:#x}
+        memory read failed
+        "
+    )
+    .sends(&lldb_error(&msg));
+
+    // the target doesn't have to come up with a message
+    let mut s = Session::lldb(config(None));
+    transcript!(
+        s,
+        "
+        !> memory read {UNMAPPED:#x}
+        memory read failed
+        "
+    )
+    .sends("$E79#");
+
+    let Some(mut s) = gdb(config(Some(MSG))) else {
+        return;
+    };
+    transcript!(
+        s,
+        "
+        > hbreak bump
+        !> continue
+        Remote failure reply: {msg}
+        "
+    );
+}
