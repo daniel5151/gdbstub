@@ -2,6 +2,176 @@ All notable changes to this project will be documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# 0.8.0-dev
+
+`gdbstub` 0.8 is _finally_ here, and boy - is it a doozy!
+
+This massive release renovates some of the oldest APIs in `gdbstub`, giving them the overhaul they've needed for _years_. Some highlights include:
+
+- A ground-up rework of the `Arch` API
+  - Over the years, everything `gdbstub` needed to know about a target's registers ended up scattered across a whole bunch of incrementally added APIs: `Registers`, `RegId`, `target_description_xml`, `lldb_register_info`, `TargetDescriptionXmlOverride`, `LldbRegisterInfoOverride`, etc...
+  - In `0.8`, these have all been replaced by a single, unified design: list an architecture's registers _once_, and `gdbstub` takes care of the rest!
+  - Picking which architecture extensions to support is now as easy as setting a field, e.g: `X86_64 { simd: Simd::Avx, ..X86_64::BASE }`
+  - Thanks to a new family of proc-macros, implementing a custom `Arch` is now as easy as writing a struct that lists its registers. No more hand-written (de)serialization code, register ID mappings, or target description XML!
+- A new type-safe API for reporting stop reasons, with _far_ fewer footguns!
+  - Reporting a breakpoint, watchpoint, or syscall that your target never claimed to support is now a compile-time error, instead of a fatal error in the middle of a debugging session.
+- `gdbstub` is now **100% free of `unsafe` code**!
+- `gdbstub` is now _even smaller_ on embedded targets. Compared to `0.7.10`, the in-tree `example_no_std` has shrunk by ~38% without compromising _any_ functionality!
+- _Much_ better support for LLDB, including complete register lists for every architecture in `gdbstub_arch`
+- A brand new end-to-end test suite, which puts `gdbstub` through its paces using real versions of GDB and LLDB
+  - This has already turned up quite a few long-standing bugs. Check out the Bugfixes section below for details!
+- Plenty of other quality-of-life improvements, including but not limited to:
+  - Sending text to the GDB client's console while the target is running
+  - Generating memory maps and library lists without having to write any XML
+  - ...and many more!
+
+See below for a comprehensive rundown of everything that's changed.
+
+> _Note:_ While this release does come with quite a few breaking changes, the core IDET-based `Target` API has remained much the same, which should make porting code over from `0.7.x` to `0.8` pretty mechanical. That being said, there are a couple of behavioral changes that the Rust compiler _can't_ catch, so please don't skip the transition guide! See the [`transition_guide.md`](./docs/transition_guide.md) for guidance on upgrading from `0.7.x` to `0.8`.
+
+And as always, a huge shoutout to the folks who contributed PRs, Issues, and ideas to `gdbstub` - this release wouldn't have been possible without you! Special shoutouts to [jonathanzetier](https://github.com/jonathanzetier) for reworking scheduler locking and helping lay the groundwork for multi-process support, [cfallin](https://github.com/cfallin) for the work on expedited registers that helped shape the new stop reason API, and [dblnz](https://github.com/dblnz) and [xobs](https://github.com/xobs) for their protocol improvements and fixes.
+
+Cheers!
+
+#### New Features
+
+- Added `arch::typed` - a set of macros that derive everything about an architecture from plain structs listing its registers. [\#169](https://github.com/daniel5151/gdbstub/issues/169)
+  - _Note:_ This lives behind the new `macros` feature (enabled by default), which pulls in `syn`, `zerocopy`, and the new `gdbstub_macros` crate.
+- Added `arch::GenericArch` - a unified "blessed" `Arch` impl for users that handle targets dynamically at the implementation level. [\#53](https://github.com/daniel5151/gdbstub/issues/53)
+  - _Several projects (such as [`probe-rs`](https://probe.rs/), [`udbserver`](https://github.com/bet4it/udbserver), and [`icicle-emu`](https://github.com/icicle-emu/icicle-emu)) have had to hand-roll their own version of this, which should no longer be necessary!_
+- Added a new type-safe API for reporting stop reasons (`StopReasonReporter`), replacing the old `StopReason` enums. [\#198](https://github.com/daniel5151/gdbstub/pull/198)
+  - Reporting `swbreak`, `hwbreak`, `watch`, or `catch_syscall` without implementing the corresponding IDET is now a compile-time error!
+  - Expedited registers can now be reported when using `GdbStub::run_blocking`, instead of only when using the `GdbStubStateMachine` API directly.
+  - Stop reasons can now specify which CPU core they occurred on (via `add_core`).
+- Removed _all_ `unsafe` code from `gdbstub`, which is now unconditionally `#![forbid(unsafe_code)]`
+- Target descriptions now list all of the target's registers by default [\#148](https://github.com/daniel5151/gdbstub/issues/148)
+  - This should improve LLDB compatibility, as LLDB doesn't find any registers if it's only sent an `<architecture>` declaration (and versions prior to LLDB 19 may even crash)
+- Added `console_writer` to `state::Running` and `run_blocking::SimpleStub` - send text to the GDB client's console while the target is running! [\#51](https://github.com/daniel5151/gdbstub/issues/51)
+- Added APIs to generate XML documents on-the-fly (even without `alloc`!), without having to format them by hand. [\#143](https://github.com/daniel5151/gdbstub/issues/143)
+  - `MemoryMapXml`, `LibrariesXml`, and `LibrariesSvr4Xml` - typed builders for each kind of document.
+- `Auxv` - Added `AuxvWriter::entry`, to write auxiliary vector entries without having to encode them by hand.
+- Added support for the `x` packet - more efficient bulk-reads from memory (superseding the `m` packet). [\#186](https://github.com/daniel5151/gdbstub/pull/186) ([dblnz](https://github.com/dblnz))
+  - _Note:_ This is disabled by default, as it breaks compatibility with older versions of LLDB (see [\#163](https://github.com/daniel5151/gdbstub/issues/163) for details). It can be enabled via `Target::use_x_lowcase_packet`.
+- Added the `exec` stop reason - report that the target has executed a new program (i.e: called `execve`). [\#185](https://github.com/daniel5151/gdbstub/issues/185)
+- Registers can be marked as "on-demand", excluding them from bulk register reads/writes (i.e: the `g` and `G` packets).
+  - _Useful for registers that are large and/or slow to access. The debugger still knows that they exist, but will access them one at a time via `SingleRegisterAccess`._
+- Reliability: when using a dynamically allocated packet buffer, `gdbstub` intelligently selects a size based on the size of the target's bulk-access registers.
+- Improved various error messages reported by `GdbStubError`. Among other things, they now specify if an error was caused by the client, the target, or the connection.
+
+#### New Protocol Extensions
+
+- `{Single,Multi}ThreadBase > UnavailableRegisters` - Targets can now dynamically report that certain registers are unavailable when responding to bulk register read requests. [\#204](https://github.com/daniel5151/gdbstub/issues/204)
+  - Can also be used to support clients that only write a subset of registers as part of a `G` packet.
+
+#### Breaking API Changes
+
+- Removed the `paranoid_unsafe` feature (as there's no longer any `unsafe` code left to opt out of!)
+- `gdbstub` now has an official MSRV: Rust 1.88
+  - _The MSRV may be raised by a new `0.x` release, but never by a patch release._
+- `Arch` API:
+  - Entirely reworked how architectures are described. Each `Arch` now has a single list of registers that everything else gets derived from, along with configuration fields for things like architecture extensions. [\#12](https://github.com/daniel5151/gdbstub/issues/12)
+    - _Previously, registers could end up being described in up to five different places, without anything checking that they actually agreed with one another!_
+  - Removed the `Registers` trait, in favor of typed views over the packet buffer
+  - Removed the `RegId` trait, in favor of `Arch::Register`: an enum whose variants carry a typed reference to the register's value [\#29](https://github.com/daniel5151/gdbstub/issues/29)
+  - Removed `target_description_xml`, `lldb_register_info`, and the `arch::lldb` module, as `gdbstub` now generates all of this from the list of registers
+- `Target` APIs:
+  - Removed `TargetDescriptionXmlOverride` and `LldbRegisterInfoOverride`, in favor of returning an `Arch` that was constructed at runtime from `Target::arch` (e.g: `GenericArch`)
+  - `MultiThreadResume` [\#197](https://github.com/daniel5151/gdbstub/pull/197) ([jonathanzetier](https://github.com/jonathanzetier))
+    - Removed `MultiThreadSchedulerLocking`, in favor of having threads without a resume action remain stopped (instead of being implicitly continued) [\#200](https://github.com/daniel5151/gdbstub/issues/200)
+      - _Since `0.7.9`, targets that didn't implement this IDET would run into a fatal error whenever GDB tried to resume just a single thread (while keeping all others stopped)._
+    - `set_resume_action_continue` now takes an `Option<Tid>`, where `None` refers to all threads
+  - `HostIo`
+    - Removed the `count` parameter from `pread`, as `buf` now has the correct length to begin with
+    - `readlink` now returns the path via `HostIoOutput`, removing the limit on its length [\#70](https://github.com/daniel5151/gdbstub/issues/70)
+  - `SingleThreadBase`/`MultiThreadBase`
+    - `{read,write}_registers` now use the typed register views provided by the `Arch`
+  - `SingleRegisterAccess`
+    - `{read,write}_register` now take an `Arch::Register`, instead of a separate register ID and byte buffer
+    - `read_register` now returns an `Availability`, instead of a `usize`
+  - `ExtendedMode > ConfigureAslr`
+    - (breaking bugfix) The `enabled` parameter of `cfg_aslr` is no longer inverted
+  - `MemoryMap`, `Libraries`, `LibrariesSvr4`, `ExecFile`, `Auxv`
+    - Methods now take `&mut self`, and return data via a writer, instead of having to copy the requested chunk into a `&mut [u8]` buffer
+  - `ThreadExtraInfo`
+    - `thread_extra_info` now takes `&mut self`, and returns data via a `ThreadExtraInfoWriter`
+  - `use_target_description_xml` now returns a `TargetDescriptionXml` instead of a `bool`
+  - Added `fn arch`, which returns the target's `Arch`
+  - Added `type Tid`, which should be `()` for single-threaded targets, and `common::Tid` for multi-threaded targets. [\#198](https://github.com/daniel5151/gdbstub/pull/198)
+    - Removed the `Tid` type parameter from `SingleRegisterAccess`, `ReverseCont`, and `ReverseStep`, in favor of `Self::Tid`
+    - `ThreadExtraInfo` and `Wasm` now use `Self::Tid`, instead of always using `common::Tid`
+    - _Aside from cleaning up the API, this also lays the groundwork for multi-process support._
+- `GdbStub` APIs:
+  - Removed `BaseStopReason`, `SingleThreadStopReason`, `MultiThreadStopReason`, and `IntoStopReason`, in favor of `StopReasonReporter`
+    - Instead of constructing an `enum`, stop reasons are now reported by calling the corresponding method (e.g: `SwBreak(tid)` is now `report_stop.swbreak(tid)?.done()`). See [\#195](https://github.com/daniel5151/gdbstub/issues/195) for details and rationale.
+  - Removed `report_stop_with_regs`, in favor of `StopReasonReporter::add_reg`
+  - `BlockingEventLoop::wait_for_stop_reason` now takes a `SimpleStub` instead of a `&mut Connection`, which is used to access the connection and report events [\#198](https://github.com/daniel5151/gdbstub/pull/198)
+    - Removed `type StopReason`, which is no longer necessary
+  - Targets can no longer report a stop reason directly from the Ctrl-C interrupt handler. Instead, they should make a note of the interrupt (e.g: by setting a flag), and report a stop reason via the usual `report_stop` API once they've actually stopped. [\#198](https://github.com/daniel5151/gdbstub/pull/198)
+    - `BlockingEventLoop::on_interrupt` no longer returns a stop reason, and `state::CtrlCInterrupt::interrupt_handled` no longer accepts one
+    - _This avoids situations where the GDB client thinks that the target has stopped, even though it's actually still running._
+    - See the [transition guide](./docs/transition_guide.md#ctrl-c-interrupts-no-longer-report-a-stop-reason-directly) for an example
+  - `GdbStubStateMachine` is now driven via `&mut self` + a zero-sized `StateToken`, instead of being passed around by value
+    - _LLVM did a pretty poor job at optimizing out all those moves, so switching to in-place manipulation has substantially reduced binary sizes!_
+    - Removed `GdbStubStateMachineInner`, in favor of using the types in `state` directly (e.g: `state::Running`)
+  - The packet buffer must now be large enough to fit all of the target's registers. If it isn't, `gdbstub` will return an error right away.
+    - _In exchange, reading/writing registers no longer requires keeping a copy of all the target's registers on the stack!_
+    - See the docs for `GdbStubBuilder::packet_buffer_size` for details
+
+#### Bugfixes
+
+- Don't end the session when receiving a nack in no-ack mode. [\#202](https://github.com/daniel5151/gdbstub/pull/202) ([xobs](https://github.com/xobs))
+- Fix LLDB failing to resume targets that use a `Connection` with buffered writes ("Resume timed out")
+  - _Packet acknowledgements weren't getting flushed until the target stopped again._
+- `&mut dyn Target` and `Box<dyn Target>` no longer ignore the target's implementation of `Flash`, `HostInfo`, `ProcessInfo`, `Libraries`, `LibrariesSvr4`, `Wasm`, and `use_{fork,vfork,vforkdone}_stop_reason`
+  - _This is now enforced using the `clippy::missing_trait_methods` lint, so it shouldn't happen again!_
+- Fix GDB's `kill` command outside of extended mode, by responding to the `vKill` packet
+- Fix restarting the target via the `R` packet, which would end the session
+  - _As it turns out, GDB doesn't actually follow its own docs when sending this packet lol. The docs say that `R` is followed by two hex digits, but GDB only sends one (i.e: `R0`), which `gdbstub` would reject._
+  - `gdbstub` also no longer responds to this packet. GDB doesn't expect a response, and would mistake it for the response to the _next_ packet it sent.
+- Fix `reverse-stepi` (among others) acting on the wrong thread after a different thread has stopped
+- Fix fatal errors in extended mode, caused by mistaking a packet for a different one that starts with the same prefix
+  - `qCRC` (used by GDB's `compare-sections`) was mistaken for `qC`
+  - `vAttachName` (used by LLDB) was mistaken for `vAttach`
+- `G` packets that leave out certain registers no longer overwrite those registers with zeros [\#204](https://github.com/daniel5151/gdbstub/issues/204)
+  - These packets are now rejected with a non-fatal error, unless the target opts-in to supporting them via `UnavailableRegisters`
+- Fix panics that weren't getting optimized out at `opt-level=z`, or when using certain protocol extensions (`Tracepoints` and `HostIoReadlink`)
+- Implementing `Tracepoints` no longer prevents other, unimplemented protocol extensions from being dead-code-eliminated
+  - See [`52a335a5`](https://github.com/daniel5151/gdbstub/commit/52a335a41a7d102dc373a4560f94b3e50a0d51d2) for more details.
+- Fix integer overflow when parsing `QTDP` packets that contain bytecode expressions
+- Remove stray `;` from the `endian` field of `qHostInfo` and `qProcessInfo` responses
+
+#### Internal Improvements
+
+- _Finally_ added end-to-end tests, which run against real versions of GDB and LLDB!
+  - Each test launches an actual debugger, and connects it to a stub running _inside_ the test process. This makes it possible to check both ends of the connection: what the debugger printed, _and_ which methods `gdbstub` called on the target.
+  - Tests are written as transcripts of a debugging session, which makes them super easy to read (and write!)
+  - Tests aren't allowed to send hand-written packets (i.e: via escape hatches like GDB's `maint packet`). If a test needs to exercise a specific packet, it has to coax the debugger into sending it using regular commands and settings (e.g: `set remote verbose-resume-packet off`).
+    - _After all, the whole point is to test what debuggers actually send, and not what we think they send!_
+  - Check out the [`gdbstub_e2e` README](./gdbstub_e2e/README.md) for more details, or run them yourself using `cargo xtask e2e`
+- Substantially reduced binary size. Compared to `0.7.10`, the in-tree `example_no_std` is ~38% smaller! (e.g: `11069` bytes -> `6810` bytes on `thumbv7m`)
+  - _Note:_ `example_no_std` uses `TargetDescriptionXml::ArchOnly`. Using the default of `TargetDescriptionXml::Full` adds another ~2-3 KB.
+  - See [`codegen_size_exploration.md`](./docs/codegen_size_exploration.md) for details on what worked (and what didn't)
+- Replaced the various CI and binary size shell scripts with `cargo xtask`
+  - `cargo xtask ci` runs all CI checks locally
+  - `cargo xtask codegen` includes various checks for binary size, panics, and dead-code-elimination
+- CI improvements
+  - Run no-panic checks on more targets and `opt-level`s
+  - Check that unimplemented protocol extensions get dead-code-eliminated
+  - Pin the versions of Rust and Ubuntu
+- Documentation
+  - Added proper module-level docs for the `GdbStubStateMachine` API [\#94](https://github.com/daniel5151/gdbstub/issues/94)
+  - Document how to work with big-endian and bi-endian targets [\#26](https://github.com/daniel5151/gdbstub/issues/26)
+  - Added several docs that explore the design of various `gdbstub` internals (see `docs/*_exploration.md`)
+- Examples
+  - Both `armv4t` examples now share an emulator
+  - `armv4t` now has working reverse execution, hardware breakpoints, and syscall catching
+  - Fix bogus memory map in `armv4t` example
+- Skip a redundant roundtrip at the end of every `qXfer` transfer
+- Replaced the internal `commands!` macro with plain ol' code
+- Switched to the 2024 edition
+- Various formatting + clippy lint fixes [\#203](https://github.com/daniel5151/gdbstub/pull/203), [\#205](https://github.com/daniel5151/gdbstub/pull/205) ([xobs](https://github.com/xobs))
+- Lots of other misc internal refactoring and cleanup
+
 # 0.7.10
 
 #### New Features

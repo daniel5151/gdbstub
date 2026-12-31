@@ -8,107 +8,44 @@ This document does _not_ discuss any new features that might have been added bet
 
 ## `0.7` -> `0.8`
 
-#### Changes to multi-threaded resume behavior
+`0.8` is a _hefty_ release, and touches just about every part of the API. That said, the overall structure of a `gdbstub` integration hasn't changed *that* much (i.e: you're still implementing the `Target` trait, using IDETs for each protocol extension you support, etc...), so as a result - most of the changes below _should_ be fairly mechanical.
 
-Previously, if a thread had no `resume_set_action_XXX` methods called on it, the default was to assume `set_resume_action_continue` was called on it.  Now, if a thread has no `set_resume_action_XXX` methods called on it, it should remain stopped.
+The Rust compiler will point out the vast majority of things you need to fix, but there are a few behavioral changes that the compiler _can't_ catch. Make sure to double check these **even if your code compiles**:
 
-This new behavior obsoletes the `MultiThreadSchedulerLocking` trait, which has been removed.  If a stub is unable to handle executing a single thread and keeping all others locked, it should return an error in the `resume` method.
+- MIPS targets: `Mips32` and `Mips64` [are now big-endian](#changes-to-gdbstub_arch)
+- Target descriptions: all registers [are now included by default](#changes-to-the-target-description-xml), which increases binary size
+- Custom packet buffers: the buffer [must now fit all of the target's registers](#packet-buffer-size)
+- Multi-threaded targets: threads without a resume action [must now remain stopped](#changes-to-multi-threaded-resume-behavior), instead of being implicitly continued
+- `ConfigureAslr::cfg_aslr`: the `enabled` parameter [is no longer inverted](#configureaslrcfg_aslr-is-no-longer-inverted)
 
-#### `ConfigureAslr::cfg_aslr` is no longer inverted
+#### MSRV (Rust 1.88)
 
-Previously, `enabled` was `true` when the client asked for ASLR to be _disabled_, and vice versa. It now matches the documentation. If your implementation of `cfg_aslr` worked around this by inverting `enabled`, that workaround needs to be removed.
-
-#### `GdbStubStateMachine` is now driven via `&mut` + `StateToken`
-
-> _Note:_ This only affects code using the low-level `GdbStubStateMachine` API directly. If you use `GdbStub::run_blocking`, you can skip this section.
-
-Previously, every method on `GdbStubStateMachine` consumed `self` by value and returned a new `GdbStubStateMachine`. While this enforced valid state transitions at compile time, LLVM couldn't eliminate the resulting struct moves, causing noticeable binary-size and stack-usage overhead as the state machine was copied around on every incoming byte.
-
-In `0.8`, `GdbStubStateMachine` is a plain struct driven in-place via `&mut self`. Calling `gdb.state(token)` consumes a zero-sized `StateToken` and returns a `GdbStubState` enum with the same variants `GdbStubStateMachine` used to have. Each variant still only exposes the methods valid in that state, mutates the state machine in-place, and hands back the `StateToken` once the transition completes:
-
-```rust
-// ==== 0.7.x ==== //
-
-let mut gdb = gdb.run_state_machine(&mut target)?;
-loop {
-    gdb = match gdb {
-        GdbStubStateMachine::Idle(mut gdb) => {
-            let byte = gdb.borrow_conn().read()?;
-            gdb.incoming_data(&mut target, byte)?
-        }
-        GdbStubStateMachine::CtrlCInterrupt(gdb) => {
-            gdb.interrupt_handled()
-        }
-        // ...
-    }
-}
-
-// ==== 0.8.0 ==== //
-
-let (mut gdb, mut token) = gdb.run_state_machine(&mut target)?;
-loop {
-    token = match gdb.state(token) {
-        GdbStubState::Idle(mut gdb) => {
-            let byte = gdb.borrow_conn().read()?;
-            gdb.incoming_data(&mut target, byte)?
-        }
-        GdbStubState::CtrlCInterrupt(gdb) => {
-            gdb.interrupt_handled()
-        }
-        // ...
-    }
-}
-```
-
-If you were previously storing `Option<GdbStubStateMachine>` so you could `.take()` it from an interrupt handler (or anywhere else with only `&mut` access), store `Option<StateToken>` instead — the `GdbStubStateMachine` itself can now stay put.
-
-A few smaller things to note when migrating:
-
-- `GdbStubStateMachineInner` has been removed; the variants of `GdbStubState` now wrap the per-state borrowed handles directly (e.g: `state::Running<'_, 'a, T, C>` instead of `GdbStubStateMachineInner<'a, state::Running, T, C>`).
-- To reclaim the `StateToken` without performing a transition (where you previously called `.into()` to turn `GdbStubStateMachineInner` back into `GdbStubStateMachine`), call `.no_transition()` (or `.into()`) on the state handle or on `GdbStubState`.
-
-#### `qXfer` extensions now use writer APIs instead of `(offset, length, buf)`
-
-> _Note:_ This affects `MemoryMap`, `Libraries`, `LibrariesSvr4`, `ExecFile`, and `Auxv`.
-
-Previously, these extension methods accepted `(offset, length, buf)` and left every target to implement its own offset-slicing boilerplate (a-la `copy_range_to_buf`), as well as hand-formatting XML strings.
-
-In `0.8`, these methods take `&mut self` and a writer handle (`XmlRequest`, `ExecFileWriter`, or `AuxvWriter`). Simply write the entire document/payload each time — `gdbstub` automatically slices out the requested chunk behind the scenes.
-
-If you already have static or pre-built data, pass it directly via `XmlRequest::raw_document`, `ExecFileWriter::write`, or `AuxvWriter::raw`:
-
-```rust
-// ==== 0.7.x ==== //
-
-fn memory_map_xml(&self, offset: u64, length: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
-    Ok(copy_range_to_buf(MEMORY_MAP.as_bytes(), offset, length, buf))
-}
-
-// ==== 0.8.0 ==== //
-
-fn memory_map_xml(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self> {
-    xml.raw_document(MEMORY_MAP);
-    Ok(())
-}
-```
-
-If you were previously generating XML or auxiliary vectors manually, `gdbstub` now provides zero-allocation typed builders: `MemoryMapXml`, `LibrariesXml`, `LibrariesSvr4Xml`, and `AuxvWriter::entry`.
-
-When using an XML builder, choose between `XmlRequest::without_cache` (zero extra RAM; closest to the old behavior, ideal when source data is cheap to iterate) and `XmlRequest::with_cache` (generates once into an `XmlCache` until you call `invalidate()`, ideal when collecting data from the target is expensive).
+`gdbstub` has adopted an MSRV of Rust 1.88, released in June of 2025.
 
 #### Reworked `Arch` and register access
 
-> _Note:_ This affects every target, as well as custom `Arch` implementations.
+> _Note:_ This affects _every_ target, as well as custom `Arch` implementations!
 
-An architecture's registers are now described in a single place, and `Arch` is now a regular value rather than a type-level marker. The Rust compiler will flag most of what needs updating, but **be sure to read the sections on [packet buffers](#packet-buffer-size) and [target descriptions](#changes-to-the-target-description-xml)**, since the compiler can't catch those!
+In `0.7`, the `Arch` API was really starting to show its age:
 
-If you're curious about the motivation behind this rework (and how it all works under the hood), check out [register_table_exploration.md](register_table_exploration.md).
+- An architecture's registers had to be described in up to *five* different places (across `Registers`, `RegId`, `target_description_xml`, and `lldb_register_info`), without anything checking that they actually agreed with one another.
+- There was no way to configure an `Arch`, so every combination of extensions needed a type of its own (e.g: `Mips` and `MipsWithDsp`). If you didn't know your target's registers until runtime, you had to resort to workarounds like `TargetDescriptionXmlOverride`.
+- `SingleRegisterAccess` passed around raw bytes, leaving it up to each target to convert them to/from the correct width and endianness.
+
+In `0.8`, `Arch` has been reworked from the ground up to unify this hodge-podge of incrementally added APIs under one roof:
+
+- An architecture's registers are listed _once_, and `gdbstub` takes care of the rest.
+- An `Arch` can now have configuration fields, so picking extensions is as easy as setting one (e.g: `X86_64 { simd: Simd::Avx, ..X86_64::BASE }`).
+- Registers are accessed via typed references, which handle width and endianness for you.
+- If you don't know your target's registers until runtime, there's now a blessed `GenericArch` built into `gdbstub`.
+
+The Rust compiler will flag most of what needs updating, but **be sure to read the sections on [packet buffers](#packet-buffer-size) and [target descriptions](#changes-to-the-target-description-xml)**, since the compiler can't catch those!
 
 ##### Accessing registers
 
 Every target needs two updates:
 
-- Implement `Target::arch`, returning an `Arch` value instead of just specifying a type. This is how you configure architecture extensions.
+- Implement `Target::arch`, which tells `gdbstub` how your target's `Arch` is configured (i.e: which extensions are enabled).
 - Update the signatures of `read_registers` and `write_registers`. Register fields are now read/written via `get` and `set`.
 
 If your target implements `SingleRegisterAccess`, there are two more changes:
@@ -181,7 +118,6 @@ impl SingleThreadBase for Emu {
 impl SingleRegisterAccess for Emu {
     fn read_register(&mut self, _tid: (), reg: ArmRegister<'_>) -> TargetResult<Availability, Self> {
         match reg {
-            // `i` is always in bounds, as long as `self.r` has the same length
             ArmRegister::R(i, val) => val.set(self.r[usize::from(i)]),
             ArmRegister::Pc(val) => val.set(self.pc),
             ...
@@ -198,32 +134,6 @@ impl SingleRegisterAccess for Emu {
         Ok(())
     }
 }
-```
-
-##### Packet buffer size
-
-> _Note:_ This only affects you if you use `with_packet_buffer` or `packet_buffer_size`. If you don't, `gdbstub` allocates a buffer that's large enough for your target.
-
-The packet buffer now has to be large enough to hold all of the target's registers (in exchange, there's no longer a copy of them on the stack). If it's too small, `run_blocking` / `run_state_machine` will return an error stating the minimum required size.
-
-See the `GdbStubBuilder::packet_buffer_size` docs for how to pick an appropriate size and what to do if you're tight on memory.
-
-##### Removal of `report_stop_with_regs`
-
-Call `add_reg` for each register instead. It takes the same register enum as `SingleRegisterAccess`, so you no longer need to manually encode values into bytes:
-
-```rust
-// ==== 0.7.x ==== //
-
-let regs = [(ArmCoreRegId::Pc, &pc.to_le_bytes()[..])];
-gdb.report_stop_with_regs(&mut target, SingleThreadStopReason::SwBreak(()), &mut regs.into_iter())?
-
-// ==== 0.8.0 ==== //
-
-gdb.report_stop(&mut target)
-    .swbreak(())?
-    .add_reg(ArmRegister::Pc(&mut pc.into()))?
-    .done()?
 ```
 
 ##### Changes to `gdbstub_arch`
@@ -260,7 +170,14 @@ curl -s https://raw.githubusercontent.com/daniel5151/gdbstub/0.7.10/gdbstub_arch
     awk '!seen[$1]++' # some of them were in there twice
 ```
 
-RISC-V CSRs work the same way (e.g: `csrs: &[(Csr(0x300), "mstatus")]`). If your target supported `RiscvRegId::Priv`, set `privilege: true`.
+RISC-V CSRs work the same way (e.g: `csrs: &[(Csr(0x300), "mstatus")]`). If your target supported `RiscvRegId::Priv`, set `privilege: true`. If it supported `RiscvRegId::Fpr`, set `flen` to `Flen::F` or `Flen::D`.
+
+**If you're working with a MIPS target, make sure to pick the correct endianness.** `gdbstub_arch` used to send registers as little-endian, even on big-endian targets. `Mips32` and `Mips64` are now big-endian, so:
+
+- Little-endian targets (e.g: `mipsel`) need to use `Mips<u32_le>` or `Mips<u64_le>` instead (e.g: `Mips::<u32_le>::BASE`).
+- If your big-endian target worked around this by swapping the bytes of each register, that workaround needs to be removed.
+
+On the `Msp430`, registers are now 32 bits wide, as that's what GDB expects (even though the actual registers are only 16 bits wide).
 
 > _Tip:_ If you want ad-hoc access to a huge number of system registers or CSRs without bloating your register list (or slowing down `info registers` on AArch64), consider exposing them through a custom `MonitorCmd` instead!
 
@@ -272,7 +189,33 @@ Most architectures used to report only their architecture name. That works in GD
 
 With anything other than `Full`, `Target::arch` must match what GDB assumes about the target's registers (see the `TargetDescriptionXml` docs). If you used `Armv4t` from `gdbstub_arch`, switch to `Armv4tFpa`: GDB expects FPA registers in `g`, which `Armv4t` no longer includes.
 
-`TargetDescriptionXmlOverride` and `LldbRegisterInfoOverride` have been removed. Because `Target::arch` can return a value constructed at runtime, those extensions are redundant - if your registers aren't known until runtime, use `gdbstub::arch::GenericArch`.
+`TargetDescriptionXmlOverride` and `LldbRegisterInfoOverride` have been removed. These are redundant, now that an `Arch` can be configured at runtime. If you don't know your target's registers ahead of time, use `gdbstub::arch::GenericArch`.
+
+##### Packet buffer size
+
+> _Note:_ This only affects you if you use `with_packet_buffer` or `packet_buffer_size`. If you don't, `gdbstub` allocates a buffer that's large enough for your target.
+
+The packet buffer now has to be large enough to hold all of the target's registers (in exchange, there's no longer a copy of them on the stack). If it's too small, `run_blocking` / `run_state_machine` will return an error stating the minimum required size.
+
+See the `GdbStubBuilder::packet_buffer_size` docs for how to pick an appropriate size and what to do if you're tight on memory.
+
+##### Removal of `report_stop_with_regs`
+
+Call `add_reg` for each register instead (see [below](#stop-reasons-are-now-reported-using-methods) for how stop reasons are reported in `0.8`). It takes the same register enum as `SingleRegisterAccess`, so you no longer need to manually encode values into bytes:
+
+```rust
+// ==== 0.7.x ==== //
+
+let regs = [(ArmCoreRegId::Pc, &pc.to_le_bytes()[..])];
+gdb.report_stop_with_regs(&mut target, SingleThreadStopReason::SwBreak(()), &mut regs.into_iter())?
+
+// ==== 0.8.0 ==== //
+
+gdb.report_stop(&mut target)
+    .swbreak(())?
+    .add_reg(ArmRegister::Pc(&mut pc.into()))?
+    .done()?
+```
 
 ##### Custom `Arch` implementations
 
@@ -286,11 +229,330 @@ If your old `gdb_serialize` impl passed `None` to report unavailable registers, 
 
 Whichever approach you pick, make sure to call `gdbstub::arch::validate` in a test!
 
+#### New `Target::Tid` associated type
+
+Targets now specify what kind of thread ID they use as part of the `Target` trait. This should be `()` for single-threaded targets, and `gdbstub::common::Tid` for multi-threaded targets:
+
+```rust
+// ==== 0.7.x ==== //
+
+impl Target for Emu {
+    type Arch = Armv4t;
+    type Error = &'static str;
+
+    fn base_ops(&mut self) -> BaseOps<'_, Self::Arch, Self::Error> {
+        BaseOps::SingleThread(self)
+    }
+}
+
+// ==== 0.8.0 ==== //
+
+impl Target for Emu {
+    type Arch = Armv4t;
+    type Error = &'static str;
+    type Tid = (); // or `gdbstub::common::Tid`, if using `BaseOps::MultiThread`
+
+    fn arch(&self) -> &Armv4t { // see "Reworked `Arch` and register access" above
+        &Armv4t
+    }
+
+    fn base_ops(&mut self) -> BaseOps<'_, Self::Arch, Self::Error, Self::Tid> {
+        BaseOps::SingleThread(self)
+    }
+}
+```
+
+As a result, several extensions no longer need a `Tid` type parameter of their own:
+
+| 0.7.x                                | 0.8.0                           |
+| ------------------------------------ | ------------------------------- |
+| `SingleRegisterAccess<Tid>`          | `SingleRegisterAccess`          |
+| `SingleRegisterAccessOps<Tid, Self>` | `SingleRegisterAccessOps<Self>` |
+| `ReverseCont<Tid>`                   | `ReverseCont`                   |
+| `ReverseContOps<Tid, Self>`          | `ReverseContOps<Self>`          |
+| `ReverseStep<Tid>`                   | `ReverseStep`                   |
+| `ReverseStepOps<Tid, Self>`          | `ReverseStepOps<Self>`          |
+
+In addition, `ThreadExtraInfo` and `Wasm` now use `Self::Tid`, instead of always using `gdbstub::common::Tid`. If you implement either of these on a single-threaded target, the thread ID will now be `()`.
+
+#### Stop reasons are now reported using methods
+
+`BaseStopReason`, along with its `SingleThreadStopReason` and `MultiThreadStopReason` aliases, has been removed. Instead of constructing an `enum`, call the corresponding method on `StopReasonReporter`:
+
+| 0.7.x                                    | 0.8.0                                           |
+| ---------------------------------------- | ----------------------------------------------- |
+| `DoneStep`                               | `.done_step()`                                  |
+| `Exited(code)`                           | `.exited(code)`                                 |
+| `Terminated(signal)`                     | `.terminated(signal)`                           |
+| `Signal(signal)`                         | `.signal(signal)`                               |
+| `SignalWithThread { tid, signal }`       | `.signal_with_thread(signal, tid)?.done()`      |
+| `SwBreak(tid)`                           | `.swbreak(tid)?.done()`                         |
+| `HwBreak(tid)`                           | `.hwbreak(tid)?.done()`                         |
+| `Watch { tid, kind, addr }`              | `.watch(tid, kind, addr)?.done()`               |
+| `ReplayLog { tid, pos }`                 | `.replay_log(tid, pos)?.done()`                 |
+| `CatchSyscall { tid, number, position }` | `.catch_syscall(tid, number, position)?.done()` |
+| `Library(tid)`                           | `.library(tid)?.done()`                         |
+| `Fork { cur_tid, new_tid }`              | `.fork(cur_tid, new_tid)?.done()`               |
+| `VFork { cur_tid, new_tid }`             | `.vfork(cur_tid, new_tid)?.done()`              |
+| `VForkDone(tid)`                         | `.vfork_done(tid)?.done()`                      |
+
+The `new_tid` of `fork` and `vfork` is now a `Target::Tid`, instead of a `NonZeroUsize`.
+
+If a stop reason ends in `.done()`, you can use `add_reg` and `add_core` to include some additional metadata before calling it.
+
+> _Note:_ `swbreak`, `hwbreak`, `watch`, and `catch_syscall` can only be called if your target implements the corresponding extension. If you're running into an error along the lines of "the trait bound `Emu: HwBreakpoint` is not satisfied", your target was reporting a stop reason that it never claimed to support!
+
+If you use the `GdbStubStateMachine` API, call these methods on the return value of `report_stop`:
+
+```rust
+// ==== 0.7.x ==== //
+
+gdb.report_stop(&mut target, SingleThreadStopReason::SwBreak(()))?
+
+// ==== 0.8.0 ==== //
+
+gdb.report_stop(&mut target).swbreak(())?.done()?
+```
+
+If you use `GdbStub::run_blocking`, read on!
+
+#### Changes to `BlockingEventLoop`
+
+> _Note:_ This only affects code using `GdbStub::run_blocking`.
+
+`BlockingEventLoop` no longer has a `StopReason` associated type, and `wait_for_stop_reason` now takes a `SimpleStub` instead of the `Connection`. Use it to access the connection (via `borrow_conn`), and to construct the returned `Event`:
+
+```rust
+// ==== 0.7.x ==== //
+
+impl run_blocking::BlockingEventLoop for EmuGdbEventLoop {
+    type Target = Emu;
+    type Connection = TcpStream;
+    type StopReason = SingleThreadStopReason<u32>;
+
+    fn wait_for_stop_reason(
+        target: &mut Emu,
+        conn: &mut TcpStream,
+    ) -> Result<
+        run_blocking::Event<SingleThreadStopReason<u32>>,
+        run_blocking::WaitForStopReasonError<&'static str, std::io::Error>,
+    > {
+        match target.run(|| conn.peek().map(|b| b.is_some()).unwrap_or(true)) {
+            RunEvent::IncomingData => {
+                let byte = conn
+                    .read()
+                    .map_err(run_blocking::WaitForStopReasonError::Connection)?;
+                Ok(run_blocking::Event::IncomingData(byte))
+            }
+            RunEvent::Event(event) => {
+                let stop_reason = match event {
+                    Event::DoneStep => SingleThreadStopReason::DoneStep,
+                    Event::Halted => SingleThreadStopReason::Terminated(Signal::SIGSTOP),
+                    Event::Break => SingleThreadStopReason::SwBreak(()),
+                };
+                Ok(run_blocking::Event::TargetStopped(stop_reason))
+            }
+        }
+    }
+
+    ...
+}
+
+// ==== 0.8.0 ==== //
+
+impl run_blocking::BlockingEventLoop for EmuGdbEventLoop {
+    type Target = Emu;
+    type Connection = TcpStream;
+
+    fn wait_for_stop_reason(
+        target: &mut Emu,
+        mut simple_stub: run_blocking::SimpleStub<'_, '_, Emu, TcpStream>,
+    ) -> Result<
+        run_blocking::Event<Emu, TcpStream>,
+        run_blocking::WaitForStopReasonError<&'static str, std::io::Error>,
+    > {
+        let conn = simple_stub.borrow_conn();
+        match target.run(|| conn.peek().map(|b| b.is_some()).unwrap_or(true)) {
+            RunEvent::IncomingData => {
+                let byte = conn
+                    .read()
+                    .map_err(run_blocking::WaitForStopReasonError::Connection)?;
+                Ok(simple_stub.incoming_data(target, byte))
+            }
+            RunEvent::Event(event) => {
+                Ok(simple_stub.report_stop(target, |report_stop| match event {
+                    Event::DoneStep => report_stop.done_step(),
+                    Event::Halted => report_stop.terminated(Signal::SIGSTOP),
+                    Event::Break => report_stop.swbreak(())?.done(),
+                    Event::Interrupted => report_stop.signal(Signal::SIGINT), // see below
+                }))
+            }
+        }
+    }
+
+    ...
+}
+```
+
+#### Ctrl-C interrupts no longer report a stop reason directly
+
+Previously, targets could respond to a Ctrl-C interrupt by immediately returning a stop reason (typically `Signal::SIGINT`). Now, targets are only _notified_ of the interrupt, and are expected to report a stop reason the same way as for any other event: by calling `report_stop` once the target has actually stopped.
+
+There are two reasons behind this change:
+
+- [Stop reasons are no longer an `enum`](#stop-reasons-are-now-reported-using-methods). Previously, if an interrupt arrived while the target was already stopped, `gdbstub` would hold on to the stop reason, and report it as soon as the GDB client resumed the target. Now, there's no longer a value to hold on to.
+- It was easy to end up in a situation where the GDB client thinks that the target has stopped, even though it's actually still running. By having the same code that runs the target also report when it stops, the two are a lot less likely to get out of sync.
+
+If your target runs on the same thread as `gdbstub`, all you need is a flag that gets checked before resuming the target:
+
+```rust
+// ==== 0.7.x ==== //
+
+fn on_interrupt(_target: &mut Emu) -> Result<Option<SingleThreadStopReason<u32>>, &'static str> {
+    Ok(Some(SingleThreadStopReason::Signal(Signal::SIGINT)))
+}
+
+// ==== 0.8.0 ==== //
+
+fn on_interrupt(target: &mut Emu) -> Result<(), &'static str> {
+    target.ctrl_c_interrupt = true;
+    Ok(())
+}
+
+impl Emu {
+    // called from `wait_for_stop_reason`
+    fn run(&mut self, mut poll_incoming_data: impl FnMut() -> bool) -> RunEvent {
+        if core::mem::take(&mut self.ctrl_c_interrupt) {
+            return RunEvent::Event(Event::Interrupted);
+        }
+        ...
+    }
+}
+```
+
+If your target runs on a different thread, `on_interrupt` should ask it to stop (e.g: via a channel, or a shared atomic), with `wait_for_stop_reason` reporting the resulting stop event.
+
+The same applies when using the `GdbStubStateMachine` API: `interrupt_handled` no longer accepts a stop reason, so report it once you're back in the `Running` state.
+
+#### `GdbStubStateMachine` is now driven via `&mut` + `StateToken`
+
+> _Note:_ This only affects code using the low-level `GdbStubStateMachine` API directly. If you use `GdbStub::run_blocking`, you can skip this section.
+
+Previously, every method on `GdbStubStateMachine` consumed `self` by value and returned a new `GdbStubStateMachine`. While this enforced valid state transitions at compile time, LLVM couldn't eliminate the resulting struct moves, causing noticeable binary-size and stack-usage overhead as the state machine was copied around on every incoming byte.
+
+In `0.8`, `GdbStubStateMachine` is a plain struct driven in-place via `&mut self`. Calling `gdb.state(token)` consumes a zero-sized `StateToken` and returns a `GdbStubState` enum with the same variants `GdbStubStateMachine` used to have. Each variant still only exposes the methods valid in that state, mutates the state machine in-place, and hands back the `StateToken` once the transition completes:
+
+```rust
+// ==== 0.7.x ==== //
+
+let mut gdb = gdb.run_state_machine(&mut target)?;
+loop {
+    gdb = match gdb {
+        GdbStubStateMachine::Idle(mut gdb) => {
+            let byte = gdb.borrow_conn().read()?;
+            gdb.incoming_data(&mut target, byte)?
+        }
+        GdbStubStateMachine::CtrlCInterrupt(gdb) => {
+            let stop_reason = SingleThreadStopReason::Signal(Signal::SIGINT);
+            gdb.interrupt_handled(&mut target, Some(stop_reason))?
+        }
+        // ...
+    }
+}
+
+// ==== 0.8.0 ==== //
+
+let (mut gdb, mut token) = gdb.run_state_machine(&mut target)?;
+loop {
+    token = match gdb.state(token) {
+        GdbStubState::Idle(mut gdb) => {
+            let byte = gdb.borrow_conn().read()?;
+            gdb.incoming_data(&mut target, byte)?
+        }
+        GdbStubState::CtrlCInterrupt(gdb) => {
+            // reported as a stop reason once we're back in the `Running` state
+            target.ctrl_c_interrupt = true;
+            gdb.interrupt_handled()
+        }
+        // ...
+    }
+}
+```
+
+If you were previously storing `Option<GdbStubStateMachine>` so you could `.take()` it from an interrupt handler (or anywhere else with only `&mut` access), store `Option<StateToken>` instead. The `GdbStubStateMachine` itself can now stay put.
+
+A few smaller things to note when migrating:
+
+- `GdbStubStateMachineInner` has been removed. The variants of `GdbStubState` now wrap the per-state borrowed handles directly (e.g: `state::Running<'_, 'a, T, C>` instead of `GdbStubStateMachineInner<'a, state::Running, T, C>`).
+- To reclaim the `StateToken` without performing a transition (where you previously called `.into()` to turn `GdbStubStateMachineInner` back into `GdbStubStateMachine`), call `.no_transition()` (or `.into()`) on the state handle or on `GdbStubState`.
+
+#### Changes to multi-threaded resume behavior
+
+Previously, if a thread had no `set_resume_action_XXX` methods called on it, the default was to assume `set_resume_action_continue` was called on it.  Now, if a thread has no `set_resume_action_XXX` methods called on it, it should remain stopped.
+
+To make up for this, `set_resume_action_continue` now takes an `Option<Tid>`, where `None` refers to _all_ threads:
+
+```rust
+// ==== 0.7.x ==== //
+
+fn set_resume_action_continue(&mut self, tid: Tid, signal: Option<Signal>) -> Result<(), Self::Error> {
+    self.exec_mode.insert(tid, ExecMode::Continue);
+    Ok(())
+}
+
+// ==== 0.8.0 ==== //
+
+fn set_resume_action_continue(&mut self, tid: Option<Tid>, signal: Option<Signal>) -> Result<(), Self::Error> {
+    match tid {
+        Some(tid) => {
+            self.exec_mode.insert(tid, ExecMode::Continue);
+        }
+        None => {
+            for &tid in &self.threads {
+                self.exec_mode.insert(tid, ExecMode::Continue);
+            }
+        }
+    }
+    Ok(())
+}
+```
+
+If several `set_resume_action_XXX` methods apply to the same thread, the last call takes precedence (e.g: when stepping a single thread while continuing all others).
+
+This new behavior obsoletes the `MultiThreadSchedulerLocking` trait, which has been removed.  If a stub is unable to handle executing a single thread and keeping all others locked, it should return an error in the `resume` method.
+
+#### `qXfer` extensions now use writer APIs instead of `(offset, length, buf)`
+
+> _Note:_ This affects `MemoryMap`, `Libraries`, `LibrariesSvr4`, `ExecFile`, and `Auxv`.
+
+Previously, these extension methods accepted `(offset, length, buf)` and left every target to implement its own offset-slicing boilerplate (a-la `copy_range_to_buf`), as well as hand-formatting XML strings.
+
+In `0.8`, these methods take `&mut self` and a writer handle (`XmlRequest`, `ExecFileWriter`, or `AuxvWriter`). Simply write the entire document/payload each time, and `gdbstub` will automatically slice out the requested chunk behind the scenes.
+
+If you already have static or pre-built data, pass it directly via `XmlRequest::raw_document`, `ExecFileWriter::write`, or `AuxvWriter::raw`:
+
+```rust
+// ==== 0.7.x ==== //
+
+fn memory_map_xml(&self, offset: u64, length: usize, buf: &mut [u8]) -> TargetResult<usize, Self> {
+    Ok(copy_range_to_buf(MEMORY_MAP.as_bytes(), offset, length, buf))
+}
+
+// ==== 0.8.0 ==== //
+
+fn memory_map_xml(&mut self, xml: &mut XmlRequest<'_>) -> TargetResult<(), Self> {
+    xml.raw_document(MEMORY_MAP);
+    Ok(())
+}
+```
+
+If you were previously generating XML or auxiliary vectors manually, `gdbstub` now provides zero-allocation typed builders: `MemoryMapXml`, `LibrariesXml`, `LibrariesSvr4Xml`, and `AuxvWriter::entry`.
+
+When using an XML builder, choose between `XmlRequest::without_cache` (zero extra RAM and closest to the old behavior, ideal when source data is cheap to iterate) and `XmlRequest::with_cache` (generates once into an `XmlCache` until you call `invalidate()`, ideal when collecting data from the target is expensive).
+
 #### Simplified `HostIoPread`, `HostIoReadlink`, and `ThreadExtraInfo` APIs
 
-> _Note:_ This affects `HostIoPread`, `HostIoReadlink`, and `ThreadExtraInfo`.
-
-`HostIoPread::pread` no longer takes a separate `count` parameter, matching `pwrite`. Previously `buf` exposed the entire packet buffer and implementors had to clamp to `count.min(buf.len())` manually; `gdbstub` now slices `buf` down to `count` before calling `pread`:
+`HostIoPread::pread` no longer takes a separate `count` parameter, matching `pwrite`. Previously `buf` exposed the entire packet buffer and implementors had to clamp to `count.min(buf.len())` manually. Now, `gdbstub` slices `buf` down to `count` before calling `pread`:
 
 ```rust
 // ==== 0.7.x ==== //
@@ -351,6 +613,10 @@ fn thread_extra_info(&mut self, tid: Tid, info: &mut ThreadExtraInfoWriter<'_>) 
     Ok(())
 }
 ```
+
+#### `ConfigureAslr::cfg_aslr` is no longer inverted
+
+Previously, `enabled` was `true` when the client asked for ASLR to be _disabled_, and vice versa. It now matches the documentation. If your implementation of `cfg_aslr` worked around this by inverting `enabled`, that workaround needs to be removed.
 
 #### The `paranoid_unsafe` feature has been removed
 

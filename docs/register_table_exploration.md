@@ -2,7 +2,7 @@
 
 An architecture's registers used to be described in up to five places: `Registers::gdb_serialize` / `gdb_deserialize`, `RegId::from_raw_id`, `RegId::to_raw_id`, `target_description_xml`, and `lldb_register_info`. Nothing checked that they agreed with each other, and quite a few didn't ([#12](https://github.com/daniel5151/gdbstub/issues/12), [#53](https://github.com/daniel5151/gdbstub/issues/53), [#99](https://github.com/daniel5151/gdbstub/issues/99), [#148](https://github.com/daniel5151/gdbstub/issues/148)).
 
-**TL;DR:** `Arch` is now a _value_ that lists its registers. Everything `gdbstub` tells a debugger is derived from that single list.
+**TL;DR:** An `Arch` lists its registers _once_, and everything `gdbstub` tells a debugger is derived from that list.
 
 - Architecture families are plain structs (e.g: `X86_64 { simd: Simd::Avx, ..X86_64::BASE }`). If the config is a constant, any unused extensions get optimized out.
 - Targets that only know their registers at runtime use the same trait via `GenericArch`.
@@ -92,7 +92,7 @@ Note that the check doesn't account for LLDB sending `G` even when `P` is suppor
 
 `Arch::describe_registers` populates a `RegisterTable` with `Feature`s made up of `Regs` entries - groups of registers that differ only in name and number, such as `Regs::new(0, "r0 r1 r2", 32)`. Both target description XML and LLDB's `qRegisterInfo` are generated from this table.
 
-Register types are values too. A custom type is emitted only when a register references it, so there's no separate type list to maintain, and the XML writer for each type kind is only linked if a register actually uses it.
+A custom type is emitted only when a register references it, so there's no separate type list to maintain, and the XML writer for each type kind is only linked if a register actually uses it.
 
 The table isn't necessarily used during register _access_, because referencing `describe_registers` would pull all register name strings into the binary even on targets that disable descriptions. Instead, `Arch::view_size` and `Arch::register_size` answer the only two queries access code needs. Their default implementations walk the table, while `gdbstub::arch::typed` overrides both using the sizes of the generated structs.
 
