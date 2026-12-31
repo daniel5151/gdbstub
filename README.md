@@ -4,24 +4,62 @@
 [![](https://docs.rs/gdbstub/badge.svg)](https://docs.rs/gdbstub)
 [![](https://img.shields.io/badge/license-MIT%2FApache-blue.svg)](./LICENSE)
 
+> [!NOTE]
+> You're looking at [`gdbstub:dev/0.8`](https://github.com/daniel5151/gdbstub/blob/dev/0.8/CHANGELOG.md#080-dev), which is where all breaking changes and _major_ new features are staged. [`gdbstub:master`](https://github.com/daniel5151/gdbstub/tree/master) only contains code that is semver-compatible with the latest released version of `gdbstub` (currently `0.7.x`).
+>
+> I don't have a firm release date for `0.8` just yet, but if you're starting a `gdbstub` integration from scratch, I would highly recommend working off the `dev/0.8` branch directly, thereby saving yourself the effort of having to [update from `0.7` to `0.8`](docs/transition_guide.md#07---08).
+
 An ergonomic, featureful, and easy-to-integrate implementation of the [GDB Remote Serial Protocol](https://sourceware.org/gdb/onlinedocs/gdb/Remote-Protocol.html#Remote-Protocol) in Rust, with _no-compromises_ `#![no_std]` support.
 
 `gdbstub`  makes it easy to integrate powerful guest debugging support to your emulator / hypervisor / debugger / embedded project. By implementing just a few basic methods of the [`gdbstub::Target`](https://docs.rs/gdbstub/latest/gdbstub/target/ext/base/singlethread/trait.SingleThreadBase.html) trait, you can have a rich GDB debugging session up and running in no time!
 
-`gdbstub`'s API makes extensive use of a technique called [**Inlineable Dyn Extension Traits**](#zero-overhead-protocol-extensions) (IDETs) to expose fine-grained, zero-cost control over enabled GDB protocol features _without_ relying on compile-time features flags. Aside from making it effortless to toggle enabled protocol features, IDETs also ensure that any unimplemented features are guaranteed to be dead-code-eliminated in release builds!
+`gdbstub`'s API makes extensive use of a technique called [**Inlineable Dyn Extension Traits**](#zero-overhead-protocol-extensions) (IDETs) to expose fine-grained, zero-cost control over enabled GDB protocol features _without_ relying on compile-time feature flags. Aside from making it effortless to toggle enabled protocol features, IDETs also ensure that any unimplemented features are guaranteed to be dead-code-eliminated in release builds!
 
 **If you're looking for a quick snippet of example code to see what a featureful `gdbstub` integration might look like, check out [examples/armv4t/gdb/mod.rs](https://github.com/daniel5151/gdbstub/blob/master/examples/armv4t/gdb/mod.rs)**
 
 -   [Documentation (gdbstub)](https://docs.rs/gdbstub)
 -   [Documentation (gdbstub_arch)](https://docs.rs/gdbstub_arch)
 -   [Changelog](CHANGELOG.md)
--   [0.5 to 0.6 Transition Guide](docs/transition_guide.md)
+-   [0.7 to 0.8 Transition Guide](docs/transition_guide.md)
+
+* * *
+
+> [!WARNING]
+> Real quick though - I feel like I should address the elephant in the room: _AI_
+
+If you poke around `dev/0.8`, you'll find that I've been leveraging LLMs (mainly Claude Opus 5.6, alongside Gemini 4 Neon) to tackle the gargantuan backlog of bugs, feature requests, and architectural refactor ideas that `gdbstub` has accumulated over the past ~7 years.
+
+**TL;DR: the quality bar for documentation and code in `gdbstub` has _not_ slipped into slop.** There isn't a _single line_ of code that I haven't personally audited, nor is there a _single user-facing doc_ that I haven't copy-edited. Each commit goes through _extensive_ review and iteration.
+
+**If you spot anything that smells of slop - I consider that to be a bug that needs immediate attention.**
+
+Indeed, as of Dec 2026 - I find that models routinely fail to "oneshot" code and docs that I would consider up to my quality standards for `gdbstub`.
+
+...
+
+_That said,_
+
+Contrary to what the vibe coders want you to believe (and much to my chagrin), it's clear at this point that LLMs can indeed be used to create _beautiful code_ (in the romantic, aesthetic sense of the word)... when steered by someone who still cares to read their output.
+
+Heck, in many ways, the code quality on `dev/0.8` is quite a bit _higher_ than it's ever been, thanks to LLM-assisted investments in e2e regression test infrastructure, as well as formalizing codegen and size checks (that used to be entirely ad-hoc).
+
+While I've always prided myself on providing timely PR reviews to external contributors adding new features (typically, support for additional GDB protocol extensions)... it's always been difficult to carve out time for the sort of unstructured, self-guided, creative work that is necessary to evolve the underlying architecture of the project itself.
+
+Whenever I did find the odd weekend to sit down and hack on `gdbstub`, the _scope_ of architectural refactors I had in mind was always far too grand to fit in the narrow windows of time I was working within.
+
+Well... thanks to the sheer _velocity_ at which LLMs are able to prove out ideas I come up with, I've been able to squeeze an truly astonishing amount of work on `0.8` into the limited focus time I've had this past holiday season.
+
+Unifying the `Arch` trait with `target.xml` reporting, adding XML builders, adding a _true_ e2e regression test framework... all of these changes would've traditionally taken me weeks of focused effort and experimentation to get right, and yet, they're all here - tested, working, and implemented just as I'd pictured them in my mind's eye.
+
+The things we gained, and the things we've lost...
+
+* * *
 
 Why use `gdbstub`?
 
 -   **Excellent Ergonomics**
-    -   Instead of simply exposing the underlying GDB protocol "warts and all", `gdbstub` tries to abstract as much of the raw GDB protocol details from the user.
-        -   Instead of having to dig through [obscure XML files deep the GDB codebase](https://github.com/bminor/binutils-gdb/tree/master/gdb/features) just to read/write from CPU/architecture registers, `gdbstub` comes with a community-curated collection of [built-in architecture definitions](https://docs.rs/gdbstub_arch) for most popular platforms!
+    -   Instead of simply exposing the underlying GDB protocol "warts and all", `gdbstub` tries to abstract as many of the raw GDB protocol details from the user.
+        -   Instead of having to dig through [obscure XML files deep in the GDB codebase](https://github.com/bminor/binutils-gdb/tree/master/gdb/features) just to read/write from CPU/architecture registers, `gdbstub` comes with a community-curated collection of [built-in architecture definitions](https://docs.rs/gdbstub_arch) for most popular platforms!
         -   Organizes GDB's countless optional protocol extensions into a coherent, understandable, and type-safe hierarchy of traits.
         -   Automatically handles client/server protocol feature negotiation, without needing to micro-manage the specific [`qSupported` packet](https://sourceware.org/gdb/onlinedocs/gdb/General-Query-Packets.html#qSupported) response.
     -   `gdbstub` makes _extensive_ use of Rust's powerful type system + generics to enforce protocol invariants at compile time, minimizing the number of tricky protocol details end users have to worry about.
@@ -33,7 +71,7 @@ Why use `gdbstub`?
     -   `gdbstub` does not require _any_ dynamic memory allocation, and can be configured to use fixed-size, pre-allocated buffers. This enables `gdbstub` to be used on even the most resource constrained, no-[`alloc`](https://doc.rust-lang.org/alloc/) platforms.
     -   `gdbstub` is entirely **panic free** in most minimal configurations\*, resulting in substantially smaller and more robust code.
         -   \*See the [Writing panic-free code](#writing-panic-free-code) section below for more details.
-    -   `gdbstub` is transport-layer agnostic, and uses a basic [`Connection`](https://docs.rs/gdbstub/latest/gdbstub/conn/trait.Connection.html) interface to communicate with the GDB server. As long as target has some method of performing in-order, serial, byte-wise I/O (e.g: putchar/getchar over UART), it's possible to run `gdbstub` on it!
+    -   `gdbstub` is transport-layer agnostic, and uses a basic [`Connection`](https://docs.rs/gdbstub/latest/gdbstub/conn/trait.Connection.html) interface to communicate with the GDB server. As long as your target has some method of performing in-order, serial, byte-wise I/O (e.g: putchar/getchar over UART), it's possible to run `gdbstub` on it!
     -   "You don't pay for what you don't use": All code related to parsing/handling protocol extensions is guaranteed to be dead-code-eliminated from an optimized binary if left unimplemented. See the [Zero-overhead Protocol Extensions](#zero-overhead-protocol-extensions) section below for more details.
     -   `gdbstub`'s minimal configuration has an incredibly low binary size + RAM overhead, enabling it to be used on even the most resource-constrained microcontrollers.
         -   When compiled in release mode, using all the tricks outlined in [`min-sized-rust`](https://github.com/johnthagen/min-sized-rust), a baseline `gdbstub` implementation can weigh in at **_less than 10kb of `.text` + `.rodata`!_** \*
@@ -84,7 +122,7 @@ Of course, most use-cases will want to support additional debugging features as 
 -   Handle custom `monitor` Commands
     -   Extend the GDB protocol with custom debug commands using GDB's `monitor` command!
 -   Host I/O
-    -   Access the remote target's filesystem to read/write file
+    -   Access the remote target's filesystem to read/write files
     -   Can be used to automatically read the remote executable on attach (using `ExecFile`)
 -   Read auxiliary vector (`info auxv`)
 -   Extra thread info (`info threads`)
@@ -92,7 +130,7 @@ Of course, most use-cases will want to support additional debugging features as 
 -   Tracepoints
     - Configure tracepoints and actions to perform when hit
     - Select and interrogate collected trace frames
-   - _Note:_ Feature support is not exhaustive, and many feature haven't been implemented yet.
+   - _Note:_ Feature support is not exhaustive, and many features haven't been implemented yet.
 -   Flash operations (`load`)
 
 _Note:_ GDB features are implemented on an as-needed basis by `gdbstub`'s contributors. If there's a missing GDB feature that you'd like `gdbstub` to implement, please file an issue and/or open a PR!
@@ -101,7 +139,7 @@ For a full list of GDB remote features, check out the [GDB Remote Configuration 
 
 ### Zero-overhead Protocol Extensions
 
-Using a technique called **Inlineable Dyn Extension Traits** (IDETs), `gdbstub` is able to leverage the Rust compiler's powerful optimization passes to ensure any unused features are dead-code-eliminated in release builds _without_ having to rely on compile-time features flags!
+Using a technique called **Inlineable Dyn Extension Traits** (IDETs), `gdbstub` is able to leverage the Rust compiler's powerful optimization passes to ensure any unused features are dead-code-eliminated in release builds _without_ having to rely on compile-time feature flags!
 
 For example, if your target doesn't implement a custom GDB `monitor` command handler, the resulting binary won't include any code related to parsing / handling the underlying `qRcmd` packet!
 
@@ -221,12 +259,12 @@ If you're using `gdbstub` in a no-panic project and have determined that `gdbstu
 
 While the vast majority of GDB protocol features (e.g: remote filesystem support, tracepoint packets, most query packets, etc...) should _not_ require breaking API changes, the following features will most likely require at least some breaking API changes, and should therefore be implemented prior to `1.0.0`.
 
-Not that this is _not_ an exhaustive list, and is subject to change.
+Note that this is _not_ an exhaustive list, and is subject to change.
 
--   [ ] Allow fine-grained control over target features via the `Arch` trait ([\#12](https://github.com/daniel5151/gdbstub/issues/12))
+-   [x] Allow fine-grained control over target features via the `Arch` trait ([\#12](https://github.com/daniel5151/gdbstub/issues/12))
 -   [ ] Implement GDB's various high-level operating modes:
     -   [x] Single/Multi Thread debugging
-    -   [ ] Multiprocess Debugging ([\#124](https://github.com/daniel5151/gdbstub/issues/124)
+    -   [ ] Multiprocess Debugging ([\#124](https://github.com/daniel5151/gdbstub/issues/124))
         -   [ ] Requires adding a new `target::ext::base::multiprocess` API.
         -   _Note:_ `gdbstub` already implements multiprocess extensions "under-the-hood", and just hard-codes a fake PID, so this is mostly a matter of "putting in the work".
     -   [x] [Extended Mode](https://sourceware.org/gdb/current/onlinedocs/gdb/Connecting.html) (`target extended-remote`)
