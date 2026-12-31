@@ -113,6 +113,7 @@
 //! [`Armv4t`]: arm::Armv4t
 
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod aarch64;

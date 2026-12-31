@@ -8,9 +8,9 @@ pub struct m<'a> {
     pub buf: &'a mut [u8],
 }
 
-impl<'a> ParseCommand<'a> for m<'a> {
+impl<'a> ParseWholeBufCommand<'a> for m<'a> {
     #[inline(always)]
-    fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
+    fn from_packet(buf: WholePacketBuf<'a>) -> Option<Self> {
         // the total packet buffer currently looks like:
         //
         // +------+--------------------+-------------------+-------+-----------------+

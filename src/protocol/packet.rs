@@ -1,5 +1,6 @@
 use crate::protocol::common::hex::decode_hex;
 use crate::protocol::recv_packet::RecvPacket;
+use core::ops::Range;
 
 /// Packet parse error.
 #[derive(Debug)]
@@ -22,29 +23,29 @@ pub enum Packet<'a> {
     Ack,
     Nack,
     Interrupt,
-    Command(PacketBuf<'a>),
+    Command(WholePacketBuf<'a>),
 }
 
-/// Wrapper around a byte buffer containing a GDB packet, while also tracking
-/// the range of the buffer containing the packet's "body".
+/// Wrapper around a byte buffer containing a GDB packet.
 ///
-/// A newly constructed `PacketBuf` will have a body that spans the entire data
-/// portion of the packet (i.e: `b"$data#checksum"`), but this range can be
-/// further restricted as part of packet parsing.
+/// Some commands reuse the _entire_ buffer as "scratch" space, including the
+/// bytes occupied by the incoming packet itself. One notable example is the
+/// `m` packet, which recycles the buffer for the target's `read_memory` method.
 ///
-/// Notably, `PacketBuf` will _always_ maintain a mutable reference back to the
-/// _entire_ underlying packet buffer. This makes it possible to re-use any
-/// unused buffer space as "scratch" space. One notable example of this use-case
-/// is the 'm' packet, which recycles unused packet buffer space as a buffer for
-/// the target's `read_memory` method.
-pub struct PacketBuf<'a> {
+/// All other commands should call [`split`] to avoid further bounds checks.
+///
+/// [`split`]: Self::split
+pub struct WholePacketBuf<'a> {
     buf: &'a mut [u8],
-    body_range: core::ops::Range<usize>,
+    /// Length of the packet, including framing (`$...#xx`).
+    len: usize,
+    /// Number of bytes stripped from the start of the body so far.
+    prefix_len: usize,
 }
 
-impl<'a> PacketBuf<'a> {
+impl<'a> WholePacketBuf<'a> {
     /// Validate the packet's framing and checksum.
-    pub fn new(packet: RecvPacket<'a>) -> Result<PacketBuf<'a>, PacketParseError> {
+    pub fn new(packet: RecvPacket<'a>) -> Result<WholePacketBuf<'a>, PacketParseError> {
         let RecvPacket { buf, len } = packet;
 
         // `RecvPacketStateMachine` already located `#` and the two checksum
@@ -63,82 +64,99 @@ impl<'a> PacketBuf<'a> {
             });
         }
 
-        let body_range = 1..(body.len() + 1); // compensate for the leading '$'
-
-        Ok(PacketBuf { buf, body_range })
-    }
-
-    /// (used for tests) Create a packet buffer from a raw body buffer, skipping
-    /// the header/checksum trimming stage.
-    #[cfg(test)]
-    pub fn new_with_raw_body(body: &'a mut [u8]) -> Result<PacketBuf<'a>, PacketParseError> {
-        let len = body.len();
-        Ok(PacketBuf {
-            buf: body,
-            body_range: 0..len,
+        Ok(WholePacketBuf {
+            buf,
+            len,
+            prefix_len: 0,
         })
     }
 
-    /// Strip the specified prefix from the packet buffer, returning `true` if
-    /// there was a prefix match.
-    pub fn strip_prefix(&mut self, prefix: &[u8]) -> bool {
-        let body = {
-            // SAFETY: The public interface of `PacketBuf` ensures that
-            // `self.body_range` always stays within the bounds of the provided
-            // buffer.
-            #[cfg(not(feature = "paranoid_unsafe"))]
-            unsafe {
-                self.buf.get_unchecked_mut(self.body_range.clone())
-            }
-
-            #[cfg(feature = "paranoid_unsafe")]
-            &mut self.buf[self.body_range.clone()]
-        };
-
-        if body.starts_with(prefix) {
-            // SAFETY: if the current buffer range `starts_with` the specified
-            // prefix, then it is safe to bump `body_range.start` by the prefix
-            // length.
-            self.body_range = (self.body_range.start + prefix.len())..self.body_range.end;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Return a mutable reference to slice of the packet buffer corresponding
-    /// to the current body.
-    pub fn into_body(self) -> &'a mut [u8] {
-        // SAFETY: The public interface of `PacketBuf` ensures that
-        // `self.body_range` always stays within the bounds of the provided
-        // buffer.
-        #[cfg(not(feature = "paranoid_unsafe"))]
-        unsafe {
-            self.buf.get_unchecked_mut(self.body_range)
-        }
-
-        #[cfg(feature = "paranoid_unsafe")]
-        &mut self.buf[self.body_range]
-    }
-
     /// Return the current body.
-    pub fn body(&self) -> &[u8] {
-        self.buf.get(self.body_range.clone()).unwrap_or_default()
+    #[inline(always)]
+    pub fn body(&self) -> Option<&[u8]> {
+        // the same bounds checks as in `new`, so they get optimized out
+        match self.buf.get(..self.len)? {
+            [_, body @ .., _, _, _] => Some(body),
+            _ => None,
+        }
+    }
+
+    /// Strip `prefix_len` bytes from the start of the body.
+    #[inline(always)]
+    pub fn strip(mut self, prefix_len: usize) -> Self {
+        self.prefix_len = prefix_len;
+        self
     }
 
     /// Return a mutable reference to the _entire_ underlying packet buffer, and
     /// the current body's range.
-    pub fn into_raw_buf(self) -> (&'a mut [u8], core::ops::Range<usize>) {
-        (self.buf, self.body_range)
+    #[inline(always)]
+    pub fn into_raw_buf(self) -> (&'a mut [u8], Range<usize>) {
+        let start = "$".len() + self.prefix_len;
+        let end = self.len.saturating_sub("#00".len());
+        (self.buf, start..end)
+    }
+
+    /// Split into a [`PacketBuf`], giving up reuse of the packet's own bytes
+    /// in exchange for bounds-check-free slicing.
+    #[inline(always)]
+    pub fn split(self) -> Option<PacketBuf<'a>> {
+        let full_len = self.buf.len();
+        let ([_, body @ .., _, _, _], scratch) = self.buf.split_at_mut_checked(self.len)? else {
+            return None;
+        };
+        Some(PacketBuf {
+            body,
+            scratch,
+            full_len,
+        })
+    }
+}
+
+/// A GDB packet split into its "body" and the remaining unused scratch space
+/// after the packet.
+pub struct PacketBuf<'a> {
+    body: &'a mut [u8],
+    scratch: &'a mut [u8],
+    full_len: usize,
+}
+
+impl<'a> PacketBuf<'a> {
+    /// (used for tests) Create a packet buffer from a raw body buffer, skipping
+    /// the header/checksum trimming stage.
+    #[cfg(test)]
+    pub fn new_with_raw_body(body: &'a mut [u8]) -> Result<PacketBuf<'a>, PacketParseError> {
+        Ok(PacketBuf {
+            full_len: body.len(),
+            body,
+            scratch: &mut [],
+        })
+    }
+
+    /// Strip the specified prefix from the body, returning `true` if there was
+    /// a prefix match.
+    pub fn strip_prefix(&mut self, prefix: &[u8]) -> bool {
+        self.body.starts_with(prefix) && self.body.split_off_mut(..prefix.len()).is_some()
+    }
+
+    /// Return the current body.
+    pub fn into_body(self) -> &'a mut [u8] {
+        self.body
+    }
+
+    /// Return the current body along with the unused scratch space after the
+    /// packet.
+    pub fn into_body_and_scratch(self) -> (&'a mut [u8], &'a mut [u8]) {
+        (self.body, self.scratch)
     }
 
     /// Returns the length of the _entire_ underlying packet buffer - not just
-    /// the length of the current range.
+    /// the length of the current body.
     ///
     /// This method is used when handing the `qSupported` packet in order to
     /// obtain the maximum packet size the stub supports.
     pub fn full_len(&self) -> usize {
-        self.buf.len()
+        self.full_len
     }
 }
 
@@ -150,7 +168,7 @@ impl<'a> Packet<'a> {
         };
 
         match header {
-            b'$' => Ok(Packet::Command(PacketBuf::new(packet)?)),
+            b'$' => Ok(Packet::Command(WholePacketBuf::new(packet)?)),
             b'+' => Ok(Packet::Ack),
             b'-' => Ok(Packet::Nack),
             0x03 => Ok(Packet::Interrupt),

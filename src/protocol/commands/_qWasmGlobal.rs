@@ -8,9 +8,9 @@ pub struct qWasmGlobal<'a> {
     pub buf: &'a mut [u8],
 }
 
-impl<'a> ParseCommand<'a> for qWasmGlobal<'a> {
+impl<'a> ParseWholeBufCommand<'a> for qWasmGlobal<'a> {
     #[inline(always)]
-    fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
+    fn from_packet(buf: WholePacketBuf<'a>) -> Option<Self> {
         let (frame, global, buf) = parse_frame_and_index(buf)?;
         Some(qWasmGlobal { frame, global, buf })
     }

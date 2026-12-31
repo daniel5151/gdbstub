@@ -19,12 +19,7 @@ pub struct QXferReadBase<'a, T: ParseAnnex<'a>> {
 impl<'a, T: ParseAnnex<'a>> ParseCommand<'a> for QXferReadBase<'a, T> {
     #[inline(always)]
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
-        let (buf, body_range) = buf.into_raw_buf();
-
-        let (body, buf) = buf
-            .get_mut(body_range.start..)?
-            .split_at_mut_checked(body_range.end - body_range.start)?;
-
+        let (body, buf) = buf.into_body_and_scratch();
         let mut body = body.split_on(b':');
         let annex = T::from_buf(body.next()?)?;
 

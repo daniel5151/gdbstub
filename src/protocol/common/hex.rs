@@ -80,92 +80,30 @@ pub fn is_hex(c: u8) -> bool {
 /// Decode a GDB hex string into a byte slice _in place_.
 ///
 /// Fails if the string includes "xx" (i.e: "missing" data).
-#[cfg(not(feature = "paranoid_unsafe"))]
-pub fn decode_hex_buf(base_buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufError> {
-    use DecodeHexBufError::*;
+pub fn decode_hex_buf(buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufError> {
+    // DEVNOTE: going digit-by-digit is a bit slower than decoding them in
+    // pairs, but only needs a single copy of `ascii2byte`. The use of `get` is
+    // there to guarantee that this can't panic, no matter how well it gets
+    // optimized.
 
-    if base_buf.is_empty() {
-        return Ok(&mut []);
+    // if there's an odd number of digits, the first one is a byte of its own
+    let odd = buf.len() % 2;
+    let mut val = 0;
+    for i in 0..buf.len() {
+        // shifts out whatever is left of the previous byte
+        let digit = buf.get(i).and_then(|c| ascii2byte(*c));
+        val = (val << 4) | digit.ok_or(DecodeHexBufError::NotAscii)?;
+        // Written once per digit, with the second digit completing the byte.
+        // `(i + odd) / 2` never overtakes `i`, so unread digits are never
+        // clobbered.
+        if let Some(b) = buf.get_mut((i + odd) / 2) {
+            *b = val;
+        }
     }
 
-    let odd_adust = base_buf.len() % 2;
-    if odd_adust != 0 {
-        base_buf[0] = ascii2byte(base_buf[0]).ok_or(NotAscii)?;
-    }
-
-    let buf = &mut base_buf[odd_adust..];
-
-    let decoded_len = buf.len() / 2;
-    for i in 0..decoded_len {
-        // SAFETY: rustc isn't smart enough to automatically elide these bound
-        // checks.
-        //
-        // - If buf.len() == 0 or 1: trivially safe, since the for block is
-        //   never taken
-        // - If buf.len() >= 2: `i` is in the range 0..(buf.len() / 2 - 1)
-        let (hi, lo, b) = unsafe {
-            (
-                //    (buf.len() / 2 - 1) * 2
-                // == (buf.len() - 2)
-                // since buf.len() is >2, this is in-bounds
-                *buf.get_unchecked(i * 2),
-                //    (buf.len() / 2 - 1) * 2 + 1
-                // == (buf.len() - 1)
-                // since buf.len() is >2, this is in-bounds
-                *buf.get_unchecked(i * 2 + 1),
-                // since buf.len() is >2, (buf.len() / 2 - 1) is always
-                // in-bounds
-                buf.get_unchecked_mut(i),
-            )
-        };
-
-        let hi = ascii2byte(hi).ok_or(NotAscii)?;
-        let lo = ascii2byte(lo).ok_or(NotAscii)?;
-        *b = (hi << 4) | lo;
-    }
-
-    // SAFETY: rustc isn't smart enough to automatically elide this bound check.
-    //
-    // Consider the different values (decoded_len + odd_adust) can take:
-    //
-    //  buf.len() | (decoded_len + odd_adust)
-    // -----------|---------------------------
-    //      0     | (0 + 0) == 0
-    //      1     | (0 + 1) == 1
-    //      2     | (1 + 0) == 1
-    //      3     | (1 + 1) == 2
-    //      4     | (2 + 0) == 2
-    //      5     | (2 + 1) == 3
-    //
-    // Note that the computed index is always in-bounds.
-    //
-    // If I were still in undergrad, I could probably have whipped up a proper
-    // mathematical proof by induction or whatnot, but hopefully this "proof by
-    // example" ought to suffice.
-    unsafe { Ok(base_buf.get_unchecked_mut(..decoded_len + odd_adust)) }
-}
-
-/// Decode a GDB hex string into a byte slice _in place_.
-///
-/// Fails if the string includes "xx" (i.e: "missing" data).
-#[cfg(feature = "paranoid_unsafe")]
-pub fn decode_hex_buf(base_buf: &mut [u8]) -> Result<&mut [u8], DecodeHexBufError> {
-    use DecodeHexBufError::*;
-
-    let odd_adust = base_buf.len() % 2;
-    if odd_adust != 0 {
-        base_buf[0] = ascii2byte(base_buf[0]).ok_or(NotAscii)?;
-    }
-    let buf = &mut base_buf[odd_adust..];
-
-    let decoded_len = buf.len() / 2;
-    for i in 0..decoded_len {
-        let b = ascii2byte(buf[i * 2]).ok_or(NotAscii)? << 4
-            | ascii2byte(buf[i * 2 + 1]).ok_or(NotAscii)?;
-        buf[i] = b;
-    }
-
-    Ok(&mut base_buf[..decoded_len + odd_adust])
+    // rounded up
+    let decoded_len = buf.len() - buf.len() / 2;
+    Ok(buf.get_mut(..decoded_len).unwrap_or_default())
 }
 
 /// Decode GDB escaped binary bytes into origin bytes _in place_.

@@ -9,9 +9,9 @@ pub struct vFilePread<'a> {
     pub buf: &'a mut [u8],
 }
 
-impl<'a> ParseCommand<'a> for vFilePread<'a> {
+impl<'a> ParseWholeBufCommand<'a> for vFilePread<'a> {
     #[inline(always)]
-    fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
+    fn from_packet(buf: WholePacketBuf<'a>) -> Option<Self> {
         let (buf, body_range) = buf.into_raw_buf();
         let body = buf.get_mut(body_range.start..body_range.end)?;
 

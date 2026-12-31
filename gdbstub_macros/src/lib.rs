@@ -4,6 +4,8 @@
 //! [`gdbstub::arch::typed`](https://docs.rs/gdbstub/latest/gdbstub/arch/typed)
 //! - there's no need to depend on this crate directly.
 
+#![forbid(unsafe_code)]
+
 // DEVNOTE: to see what a macro expands to, use `cargo expand -p gdbstub_arch`
 
 use proc_macro::TokenStream;

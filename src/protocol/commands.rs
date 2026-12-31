@@ -2,6 +2,7 @@
 #![allow(non_snake_case, non_camel_case_types)]
 
 use crate::protocol::packet::PacketBuf;
+use crate::protocol::packet::WholePacketBuf;
 use crate::target::Target;
 use crate::target::TargetDescriptionXml;
 use crate::target::has_lldb_register_info;
@@ -11,10 +12,12 @@ use crate::target::has_lldb_register_info;
 /// Do not clutter this prelude with types only used by a few packets.
 pub mod prelude {
     pub use crate::protocol::commands::ParseCommand;
+    pub use crate::protocol::commands::ParseWholeBufCommand;
     pub use crate::protocol::common::hex::decode_hex;
     pub use crate::protocol::common::hex::decode_hex_buf;
     pub use crate::protocol::common::split::SplitExt;
     pub use crate::protocol::packet::PacketBuf;
+    pub use crate::protocol::packet::WholePacketBuf;
     pub use core::convert::TryFrom;
     pub use core::convert::TryInto;
 }
@@ -22,6 +25,13 @@ pub mod prelude {
 pub trait ParseCommand<'a>: Sized {
     /// Try to parse a packet from the packet buffer.
     fn from_packet(buf: PacketBuf<'a>) -> Option<Self>;
+}
+
+/// Like [`ParseCommand`], for packets that reuse the entire packet buffer
+/// (including the space occupied by the incoming packet itself).
+pub trait ParseWholeBufCommand<'a>: Sized {
+    /// Try to parse a packet from the packet buffer.
+    fn from_packet(buf: WholePacketBuf<'a>) -> Option<Self>;
 }
 
 // To add a packet:
@@ -324,6 +334,18 @@ macro_rules! packet {
     };
 }
 
+/// Like [`packet!`], for packets that reuse the entire packet buffer.
+macro_rules! whole_buf_packet {
+    ($buf:ident, $body:ident, $name:literal => $ext:ident::$command:ident) => {
+        #[allow(clippy::string_lit_as_bytes)]
+        if $body.starts_with($name.as_bytes()) {
+            crate::__dead_code_marker!($name, "prefix_match");
+            let cmd = ParseWholeBufCommand::from_packet($buf.strip($name.len()))?;
+            return Some(Command::$ext(ext::$ext::$command(cmd)));
+        }
+    };
+}
+
 impl<'a> Command<'a> {
     // DEVNOTE: LLVM's inlining decision here has an outsized effect on binary
     // size:
@@ -338,7 +360,7 @@ impl<'a> Command<'a> {
     // `from_packet` got inlined (e.g: via `cargo bloat`).
     //
     // See "The inlining cliff" in `docs/packet_parsing_exploration.md`.
-    pub fn from_packet(target: &mut impl Target, mut buf: PacketBuf<'a>) -> Option<Command<'a>> {
+    pub fn from_packet(target: &mut impl Target, buf: WholePacketBuf<'a>) -> Option<Command<'a>> {
         // See docs/trie_exploration.md for some discussion about why a linear
         // string of `if` statements is actually a totally reasonable way to
         // implement packet dispatch.
@@ -350,13 +372,41 @@ impl<'a> Command<'a> {
         // (e.g: LLDB's `vAttachName;` won't be misparsed as a malformed
         // `vAttach;`).
 
+        // Match packets that reuse the entire buffer first. Every other packet
+        // only needs the body (plus trailing scratch space), and splitting the
+        // buffer eliminates all further bounds checks.
+        //
+        // This order is required: once the buffer is split, there is no safe
+        // way to rejoin it.
+        //
+        // Because these packets are matched first, ensure their prefixes never
+        // collide with (or prefix) any packet matched below.
+        let body = buf.body()?;
+        whole_buf_packet!(buf, body, "g" => Base::g);
+        whole_buf_packet!(buf, body, "m" => Base::m);
+
+        if target.use_x_lowcase_packet() {
+            whole_buf_packet!(buf, body, "x" => XLowcasePacket::x);
+        }
+        if target.base_ops().single_register_access().is_some() {
+            whole_buf_packet!(buf, body, "p" => SingleRegisterAccess::p);
+        }
+        if target.support_host_io().is_some() {
+            whole_buf_packet!(buf, body, "vFile:pread:" => HostIo::vFilePread);
+        }
+        if target.support_wasm().is_some() {
+            whole_buf_packet!(buf, body, "qWasmLocal:" => Wasm::qWasmLocal);
+            whole_buf_packet!(buf, body, "qWasmGlobal:" => Wasm::qWasmGlobal);
+            whole_buf_packet!(buf, body, "qWasmStackValue:" => Wasm::qWasmStackValue);
+        }
+
+        let mut buf = buf.split()?;
+
         packet!(buf, "?" => Base::QuestionMark);
         packet!(buf, "D" => Base::D);
-        packet!(buf, "g" => Base::g);
         packet!(buf, "G" => Base::G);
         packet!(buf, "H" => Base::H);
         packet!(buf, "k" => Base::k);
-        packet!(buf, "m" => Base::m);
         packet!(buf, "M" => Base::M);
         packet!(buf, "qAttached" => Base::qAttached);
         packet!(buf, "qfThreadInfo" => Base::qfThreadInfo);
@@ -373,9 +423,6 @@ impl<'a> Command<'a> {
             packet!(buf, "s" => Resume::s);
             packet!(buf, "vCont" => Resume::vCont);
         }
-        if target.use_x_lowcase_packet() {
-            packet!(buf, "x" => XLowcasePacket::x);
-        }
         if target.use_x_upcase_packet() {
             packet!(buf, "X" => XUpcasePacket::X);
         }
@@ -383,7 +430,6 @@ impl<'a> Command<'a> {
             packet!(buf, "QStartNoAckMode" => NoAckMode::QStartNoAckMode);
         }
         if target.base_ops().single_register_access().is_some() {
-            packet!(buf, "p" => SingleRegisterAccess::p);
             packet!(buf, "P" => SingleRegisterAccess::P);
         }
         if target.support_extended_mode().is_some() {
@@ -433,7 +479,6 @@ impl<'a> Command<'a> {
         if target.support_host_io().is_some() {
             packet!(buf, "vFile:open:" => HostIo::vFileOpen);
             packet!(buf, "vFile:close:" => HostIo::vFileClose);
-            packet!(buf, "vFile:pread:" => HostIo::vFilePread);
             packet!(buf, "vFile:pwrite:" => HostIo::vFilePwrite);
             packet!(buf, "vFile:fstat:" => HostIo::vFileFstat);
             packet!(buf, "vFile:unlink:" => HostIo::vFileUnlink);
@@ -480,9 +525,6 @@ impl<'a> Command<'a> {
         }
         if target.support_wasm().is_some() {
             packet!(buf, "qWasmCallStack:" => Wasm::qWasmCallStack);
-            packet!(buf, "qWasmLocal:" => Wasm::qWasmLocal);
-            packet!(buf, "qWasmGlobal:" => Wasm::qWasmGlobal);
-            packet!(buf, "qWasmStackValue:" => Wasm::qWasmStackValue);
         }
 
         // Most packets follow a consistent model of "only enabled when a

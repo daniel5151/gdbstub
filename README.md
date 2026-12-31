@@ -128,8 +128,6 @@ When using `gdbstub` in `#![no_std]` contexts, make sure to set `default-feature
     -   Provide `arch::typed`, a set of macros for implementing `Arch` (compatible with `#![no_std]`).
     -   Disabling this drops a few dependencies (notably: `syn` and `zerocopy`)
         -   ...though if you're using `gdbstub_arch`, you'll be pulling in these macros regardless
--   `paranoid_unsafe`
-    -   Please refer to the [`unsafe` in `gdbstub`](#unsafe-in-gdbstub) section below for more details.
 -   `core_error`
     -   Make `GdbStubError` implement [`core::error::Error`](https://doc.rust-lang.org/core/error/trait.Error.html) instead of `std::error::Error`.
 
@@ -192,20 +190,9 @@ These examples are built as part of the CI, and are guaranteed to be kept up to 
 
 ## `unsafe` in `gdbstub`
 
-`gdbstub` limits its use of `unsafe` to a bare minimum, with all uses of `unsafe` required to have a corresponding `// SAFETY` comment as justification.
+There isn't any! And by marking crates with `#![forbid(unsafe_code)]`, no `unsafe` code is going to slip into the project any time soon!
 
-For those paranoid about trusting third-party unsafe code, `gdbstub` comes with an opt-in `paranoid_unsafe` feature, which enables `#![forbid(unsafe_code)]` on the entire `gdbstub` crate, swapping out all instances of `unsafe` code with equivalent (albeit less-performant) alternatives.
-
-The following list exhaustively documents all uses of `unsafe` in `gdbstub`:
-
-- With `default` features
-  - Don't emit provably unreachable panics
-    -   `src/protocol/packet.rs`: Method in `PacketBuf` that use index using stored sub-`Range<usize>` into the buffer
-    -   `src/protocol/common/hex.rs`: `decode_hex_buf`
-
--   When the `std` feature is enabled:
-    -   `src/connection/impls/unixstream.rs`: An implementation of `UnixStream::peek` which uses `libc::recv`. Will be removed once [rust-lang/rust#76923](https://github.com/rust-lang/rust/issues/76923) stabilizes this feature in the stdlib.
-
+_Note:_ This property only applies to `gdbstub` itself, not its dependencies. Most notably: `Arch` implementations generated via the `macros` feature rely on [`zerocopy`](https://docs.rs/zerocopy).
 
 ## Writing panic-free code
 
@@ -224,10 +211,7 @@ As such, **`gdbstub` promises to introduce zero additional panics** into an exis
     - \*subject to the specific `rustc` version being used (codegen and optimization vary between versions)
     - \*different hardware architectures may be subject to different compiler optimizations
       - i.e: at this time, only `thumbv7m`, `riscv32imc`, and `x86_64` are actively tested to be panic-free, at `opt-level` `s`, `z`, and `3`
-2. `gdbstub`'s `paranoid_unsafe` cargo feature is _disabled_
-   - LLVM is unable to omit certain `panic` checks without requiring a bit of `unsafe` code
-   - See the [`unsafe` in `gdbstub`](#unsafe-in-gdbstub) section for more details
-3. The `Arch` implementation being used doesn't include panicking code
+2. The `Arch` implementation being used doesn't include panicking code
    - _Note:_ The arch implementations under `gdbstub_arch` are _not_ guaranteed to be panic free!
    - If you do spot a panicking arch in `gdbstub_arch`, consider opening a PR to fix it
 

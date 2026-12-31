@@ -1,5 +1,5 @@
 use crate::protocol::common::split::SplitExt;
-use crate::protocol::packet::PacketBuf;
+use crate::protocol::packet::WholePacketBuf;
 
 /// Shared parser for `qWasmLocal`, `qWasmGlobal`, and `qWasmStackValue`, which
 /// all carry `<frame>;<index>` decimal arguments.
@@ -7,7 +7,7 @@ use crate::protocol::packet::PacketBuf;
 /// Returns `(frame, index, raw_packet_buf)`.
 // intentionally out-of-line so all three packets share a single copy
 #[inline(never)]
-pub fn parse_frame_and_index(buf: PacketBuf<'_>) -> Option<(usize, usize, &mut [u8])> {
+pub fn parse_frame_and_index(buf: WholePacketBuf<'_>) -> Option<(usize, usize, &mut [u8])> {
     let (buf, body_range) = buf.into_raw_buf();
     let body = buf.get(body_range.start..body_range.end)?;
 

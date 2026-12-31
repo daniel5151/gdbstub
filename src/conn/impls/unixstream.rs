@@ -3,56 +3,21 @@ use crate::conn::ConnectionExt;
 use std::io;
 use std::os::unix::net::UnixStream;
 
-// TODO: Remove PeekExt once rust-lang/rust#73761 is stabilized
+// TODO: Remove PeekExt once rust-lang/rust#76923 is stabilized
 trait PeekExt {
     fn peek(&self, buf: &mut [u8]) -> io::Result<usize>;
 }
 
 impl PeekExt for UnixStream {
-    #[cfg(feature = "paranoid_unsafe")]
-    #[allow(clippy::panic)]
-    fn peek(&self, _buf: &mut [u8]) -> io::Result<usize> {
-        panic!(
-            "cannot use `UnixStream::peek` with `paranoid_unsafe` until rust-lang/rust#73761 is stabilized"
-        );
-    }
-
-    #[cfg(not(feature = "paranoid_unsafe"))]
-    #[allow(non_camel_case_types)]
     fn peek(&self, buf: &mut [u8]) -> io::Result<usize> {
-        use core::ffi::c_void;
-        use std::os::unix::io::AsRawFd;
+        use std::net::TcpStream;
+        use std::os::fd::AsFd;
 
-        // Define some libc types inline (to avoid bringing in entire libc dep)
-
-        // every platform supported by the libc crate uses c_int = i32
-        type c_int = i32;
-        type size_t = usize;
-        type ssize_t = isize;
-        const MSG_PEEK: c_int = 2;
-        unsafe extern "C" {
-            fn recv(socket: c_int, buf: *mut c_void, len: size_t, flags: c_int) -> ssize_t;
-        }
-
-        // from std/sys/unix/mod.rs
-        pub fn cvt(t: isize) -> io::Result<isize> {
-            if t == -1 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(t)
-            }
-        }
-
-        // from std/sys/unix/net.rs
-        let ret = cvt(unsafe {
-            recv(
-                self.as_raw_fd(),
-                buf.as_mut_ptr() as *mut c_void,
-                buf.len(),
-                MSG_PEEK,
-            )
-        })?;
-        Ok(ret as usize)
+        // HACK: unlike `UnixStream::peek`, `TcpStream::peek` is stable and
+        // simply calls `recv(.., MSG_PEEK)`, which works on any socket.
+        //
+        // Duplicate the fd first because `TcpStream` closes it on drop.
+        TcpStream::from(self.as_fd().try_clone_to_owned()?).peek(buf)
     }
 }
 

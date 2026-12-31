@@ -8,9 +8,9 @@ pub struct qWasmStackValue<'a> {
     pub buf: &'a mut [u8],
 }
 
-impl<'a> ParseCommand<'a> for qWasmStackValue<'a> {
+impl<'a> ParseWholeBufCommand<'a> for qWasmStackValue<'a> {
     #[inline(always)]
-    fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
+    fn from_packet(buf: WholePacketBuf<'a>) -> Option<Self> {
         let (frame, index, buf) = parse_frame_and_index(buf)?;
         Some(qWasmStackValue { frame, index, buf })
     }

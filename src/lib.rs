@@ -35,9 +35,6 @@
 //!       `zerocopy`)
 //!         - ...though if you're using `gdbstub_arch`, you'll be pulling in
 //!           these macros regardless
-//! - `paranoid_unsafe`
-//!     - Please refer to the [`unsafe` in `gdbstub`](https://github.com/daniel5151/gdbstub#unsafe-in-gdbstub)
-//!       section of the README.md for more details.
 //! - `core_error`
 //!     - Make `GdbStubError` implement [`core::error::Error`] instead of
 //!       [`std::error::Error`].
@@ -322,7 +319,7 @@
 //! [`BlockingEventLoop`]: stub::run_blocking::BlockingEventLoop
 
 #![cfg_attr(not(feature = "std"), no_std)]
-#![cfg_attr(feature = "paranoid_unsafe", forbid(unsafe_code))]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 // see `clippy.toml`
 #![warn(clippy::disallowed_methods)]

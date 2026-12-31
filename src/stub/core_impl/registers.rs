@@ -65,7 +65,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         cmd: G<'_>,
     ) -> Result<(), Error<T::Error, C::Error>> {
         if target.base_ops().unavailable_registers().is_some()
-            && cmd.vals.body().iter().any(|c| *c == b'x')
+            && cmd.vals.iter().any(|c| *c == b'x')
         {
             return self.write_some_registers(target, cmd);
         }
@@ -73,8 +73,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         // Non-hex bytes here mean the client omitted some registers (`xx`).
         // That's allowed by the protocol, so return a non-fatal error rather
         // than aborting the session.
-        let buf =
-            decode_hex_buf(cmd.vals.into_body()).map_err(|_| Error::NonFatalError(BAD_REG))?;
+        let buf = decode_hex_buf(cmd.vals).map_err(|_| Error::NonFatalError(BAD_REG))?;
         if buf.len() != target.arch().view_size() {
             return Err(Error::UnexpectedReg);
         }
@@ -106,11 +105,10 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
         cmd: G<'_>,
     ) -> Result<(), Error<T::Error, C::Error>> {
         let size = target.arch().view_size();
-        let (buf, body) = cmd.vals.into_raw_buf();
-        if body.len() != size * 2 {
+        let buf = cmd.vals;
+        if buf.len() != size * 2 {
             return Err(Error::UnexpectedReg);
         }
-        let buf = buf.get_mut(body.start..).ok_or(Error::UnexpectedReg)?;
 
         let mut pos = 0;
         for reg_size in register_sizes(target.arch(), size) {

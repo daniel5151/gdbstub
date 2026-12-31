@@ -5,13 +5,13 @@ pub struct x<'a> {
     pub addr: &'a [u8],
     pub len: usize,
 
-    /// Reuse PacketBuf underlying buffer to read the binary data into it
+    /// Reuse the packet buffer to read the binary data into it
     pub buf: &'a mut [u8],
 }
 
-impl<'a> ParseCommand<'a> for x<'a> {
+impl<'a> ParseWholeBufCommand<'a> for x<'a> {
     #[inline(always)]
-    fn from_packet(buf: PacketBuf<'a>) -> Option<Self> {
+    fn from_packet(buf: WholePacketBuf<'a>) -> Option<Self> {
         // the total packet buffer currently looks like:
         //
         // +------+--------------------+-------------------+-------+-----------------+

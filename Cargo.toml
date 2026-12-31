@@ -39,7 +39,6 @@ alloc = ["managed/alloc"]
 std = ["alloc"]
 trace-pkt = ["alloc"]
 macros = ["dep:gdbstub_macros", "dep:zerocopy"]
-paranoid_unsafe = []
 core_error = []
 
 # INTERNAL: enables the `__dead_code_marker!` macro.

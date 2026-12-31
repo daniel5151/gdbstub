@@ -138,7 +138,7 @@ impl Xtask for Ci {
                     // (repo tooling can do whatever)
                     cmd!(sh, "cargo +{MSRV} check -p gdbstub --no-default-features"),
                     cmd!(sh, "cargo +{MSRV} check -p gdbstub -p gdbstub_arch"),
-                    cmd!(sh, "cargo +{MSRV} check -p gdbstub --features=core_error,paranoid_unsafe"),
+                    cmd!(sh, "cargo +{MSRV} check -p gdbstub --features=core_error"),
                 ],
                 Job::Test => vec![
                     cmd!(sh, "cargo +{STABLE} clippy --workspace --tests --examples --features=std -- -D warnings"),

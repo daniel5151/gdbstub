@@ -352,6 +352,10 @@ fn thread_extra_info(&mut self, tid: Tid, info: &mut ThreadExtraInfoWriter<'_>) 
 }
 ```
 
+#### The `paranoid_unsafe` feature has been removed
+
+`gdbstub` no longer contains any `unsafe` code and is now unconditionally `#![forbid(unsafe_code)]`. If you had `paranoid_unsafe` enabled, simply remove it from your `Cargo.toml`.
+
 ## `0.6` -> `0.7`
 
 `0.7` is a fairly minimal "cleanup" release, landing a collection of small breaking changes that collectively improve various ergonomic issues in `gdbstub`'s API.
