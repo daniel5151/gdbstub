@@ -33,6 +33,43 @@
 //! > Having community-created `Arch` implementations distributed in a separate
 //! > crate helps minimize any unnecessary "version churn" in `gdbstub` core.
 //!
+//! # Big-endian and bi-endian targets
+//!
+//! `gdbstub` itself is endian-agnostic: register values go over the wire in the
+//! target's byte order, memory reads/writes are raw address-order byte slices,
+//! and protocol metadata (addresses, lengths, register numbers, etc...) is
+//! always big-endian hex.
+//!
+//! - **Fixed big-endian targets:** Use the big-endian integer types in
+//!   [`typed`] (`u16_be`, `u32_be`, `u64_be`, `u128_be`) or a big-endian
+//!   configuration from `gdbstub_arch` (e.g: `PowerPc32`, `Mips<u32_be>` vs.
+//!   `Mips<u32_le>`). Bulk register reads/writes,
+//!   [`SingleRegisterAccess`](crate::target::ext::base::single_register_access::SingleRegisterAccess),
+//!   and [`StopReasonReporter::add_reg`](crate::stub::state_machine::StopReasonReporter::add_reg)
+//!   will all use target byte order automatically.
+//! - **Memory and auxiliary data:** `read_addrs` and `write_addrs` always deal
+//!   in raw address-order bytes - the debugger handles byte-swapping multi-byte
+//!   words on its side. Extensions that carry target-formatted values (such as
+//!   [`Auxv`](crate::target::ext::auxv::Auxv)) expect values encoded in the
+//!   target's byte order.
+//! - **Debugger setup without an executable:** Target description XML does
+//!   _not_ encode endianness. When connecting without an ELF, GDB defaults to
+//!   little-endian even for big-endian architectures (like MIPS and PowerPC),
+//!   so users must either load an executable or run `set endian big`. For LLDB,
+//!   implementing [`HostInfo`](crate::target::ext::host_info::HostInfo) and
+//!   [`ProcessInfo`](crate::target::ext::process_info::ProcessInfo) (reporting
+//!   [`Endianness::Big`](crate::common::Endianness::Big) alongside a triple and
+//!   pointer size) lets LLDB auto-detect endianness without an executable.
+//! - **Runtime bi-endian targets:** The GDB Remote Serial Protocol has no
+//!   mechanism for client and stub to synchronize endianness changes
+//!   mid-session - running `set endian` in GDB is purely client-side (it
+//!   flushes its register cache and re-fetches registers without notifying the
+//!   stub). Targets that switch endianness at runtime should use raw byte
+//!   register views ([`GenericArch`], or `typed::Bytes` fields in a
+//!   `#[registers]` struct) to serialize registers in the CPU's current byte
+//!   order, and users will need to run `set endian big` / `set endian little`
+//!   in GDB to match.
+//!
 //! # Under the hood
 //!
 //! There's nothing magical about the macros or `GenericArch`: they just

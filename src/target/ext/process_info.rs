@@ -3,7 +3,7 @@
 //! This allows for reporting key-value metadata, for example the current PID,
 //! target triple, endianness, and pointer size.
 //!
-//! This corresponds to the `qHostInfo` command in the LLDB extensions.
+//! This corresponds to the `qProcessInfo` command in the LLDB extensions.
 
 use crate::common::Endianness;
 use crate::common::Pid;

@@ -29,8 +29,8 @@ impl<'a> InfoResponse<'a> {
             InfoResponse::Endianness(endian) => {
                 res.write_str("endian:");
                 res.write_str(match endian {
-                    Endianness::Big => "big;",
-                    Endianness::Little => "little;",
+                    Endianness::Big => "big",
+                    Endianness::Little => "little",
                 });
             }
             InfoResponse::PointerSize(p) => {
