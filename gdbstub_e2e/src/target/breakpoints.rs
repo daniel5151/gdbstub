@@ -46,6 +46,7 @@ impl SwBreakpoint for TestTarget {
         kind: ArmBreakpointKind,
     ) -> TargetResult<bool, Self> {
         log_call!(self, "add_sw_breakpoint({addr:#x}, {kind:?})");
+        self.check_fail()?;
         self.machine.add_sw_breakpoint(addr);
         Ok(true)
     }
@@ -67,6 +68,7 @@ impl HwBreakpoint for TestTarget {
         kind: ArmBreakpointKind,
     ) -> TargetResult<bool, Self> {
         log_call!(self, "add_hw_breakpoint({addr:#x}, {kind:?})");
+        self.check_fail()?;
         self.machine.add_hw_breakpoint(addr);
         Ok(true)
     }
@@ -89,6 +91,7 @@ impl HwWatchpoint for TestTarget {
         kind: WatchKind,
     ) -> TargetResult<bool, Self> {
         log_call!(self, "add_hw_watchpoint({addr:#x}, len={len}, {kind:?})");
+        self.check_fail()?;
         let kind = watch_kind(kind);
         self.machine.add_watchpoint(Watchpoint { addr, len, kind });
         Ok(true)

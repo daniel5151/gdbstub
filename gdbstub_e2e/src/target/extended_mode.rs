@@ -26,12 +26,14 @@ impl ExtendedMode for TestTarget {
         let filename = filename.map(text);
         let args: Vec<String> = args.map(text).collect();
         log_call!(self, "run({filename:?}, {args:?})");
+        self.check_fail()?;
         self.reset();
         Ok(Pid::MIN)
     }
 
     fn attach(&mut self, pid: Pid) -> TargetResult<(), Self> {
         log_call!(self, "attach({pid})");
+        self.check_fail()?;
         Ok(())
     }
 
@@ -93,6 +95,10 @@ impl ConfigureStartupShell for TestTarget {
 impl ConfigureWorkingDir for TestTarget {
     fn cfg_working_dir(&mut self, dir: Option<&[u8]>) -> TargetResult<(), Self> {
         log_call!(self, "cfg_working_dir({:?})", dir.map(text));
+        // GDB also sends this if there's no working directory to begin with
+        if self.cfg.fail.is_some() && dir.is_some() {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
+        }
         Ok(())
     }
 }

@@ -61,6 +61,11 @@ pub(crate) enum InternalError<T, C> {
     // propagated up to the end user.
     #[doc(hidden)]
     NonFatalError(u8),
+
+    // Internal - Same as `NonFatalError`, with a message.
+    #[cfg(feature = "alloc")]
+    #[doc(hidden)]
+    NonFatalErrorWithMsg(u8, alloc::borrow::Cow<'static, str>),
 }
 
 impl<T, C> InternalError<T, C> {
@@ -104,6 +109,8 @@ impl<T, C> InternalError<T, C> {
             | UnsupportedStopReason => "Target",
 
             NonFatalError(_) => "Unreachable",
+            #[cfg(feature = "alloc")]
+            NonFatalErrorWithMsg(..) => "Unreachable",
         }
     }
 
@@ -131,6 +138,8 @@ impl<T, C> InternalError<T, C> {
             UnexpectedIntegerSize | PacketUnexpected | UnexpectedReg | UnexpectedThreadId => true,
 
             NonFatalError(_) => true,
+            #[cfg(feature = "alloc")]
+            NonFatalErrorWithMsg(..) => true,
         }
     }
 }
@@ -282,6 +291,10 @@ where
             }
 
             NonFatalError(_) => write!(f, "Internal non-fatal error. You should never see this!"),
+            #[cfg(feature = "alloc")]
+            NonFatalErrorWithMsg(..) => {
+                write!(f, "Internal non-fatal error. You should never see this!")
+            }
         }?;
 
         if self.kind.should_file_bug_report() {

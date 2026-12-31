@@ -45,11 +45,12 @@ pub(super) fn get_regs(cpu: &Cpu) -> ArmCore {
 }
 
 impl TestTarget {
-    fn check_mapped(&self, start: u32, len: usize) -> TargetResult<(), Self> {
+    fn check_mapped(&mut self, start: u32, len: usize) -> TargetResult<(), Self> {
         let unmapped = &self.cfg.unmapped;
         if u64::from(start) < u64::from(unmapped.end)
             && u64::from(unmapped.start) < u64::from(start) + len as u64
         {
+            self.check_fail()?;
             return Err(TargetError::NonFatal);
         }
         Ok(())
@@ -191,6 +192,7 @@ impl SingleRegisterAccess for TestTarget {
         });
         let (num, val) = reg_num(reg);
         log_call!(self, "write_register(tid={tid}, {name}, {val:#x})");
+        self.check_fail()?;
         self.machine.cpus[tid_to_cpu(tid)].reg_set(Mode::User, num, val.get());
         Ok(())
     }

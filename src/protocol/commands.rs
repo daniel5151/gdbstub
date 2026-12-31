@@ -5,6 +5,7 @@ use crate::protocol::packet::PacketBuf;
 use crate::protocol::packet::WholePacketBuf;
 use crate::target::Target;
 use crate::target::TargetDescriptionXml;
+use crate::target::has_error_messages;
 use crate::target::has_lldb_register_info;
 
 /// Common imports used by >50% of all packet parsers.
@@ -44,6 +45,7 @@ pub trait ParseWholeBufCommand<'a>: Sized {
 
 pub mod _QCatchSyscalls;
 pub mod _QDisableRandomization;
+pub mod _QEnableErrorStrings;
 pub mod _QEnvironmentHexEncoded;
 pub mod _QEnvironmentReset;
 pub mod _QEnvironmentUnset;
@@ -158,6 +160,10 @@ pub mod ext {
 
     pub enum XUpcasePacket<'a> {
         X(super::_x_upcase::X<'a>),
+    }
+
+    pub enum ErrorMessages {
+        QEnableErrorStrings(super::_QEnableErrorStrings::QEnableErrorStrings),
     }
 
     pub enum NoAckMode {
@@ -298,6 +304,7 @@ pub enum Command<'a> {
     XLowcasePacket(ext::XLowcasePacket<'a>),
     XUpcasePacket(ext::XUpcasePacket<'a>),
     NoAckMode(ext::NoAckMode),
+    ErrorMessages(ext::ErrorMessages),
     SingleRegisterAccess(ext::SingleRegisterAccess<'a>),
     ExtendedMode(ext::ExtendedMode<'a>),
     MonitorCmd(ext::MonitorCmd<'a>),
@@ -428,6 +435,9 @@ impl<'a> Command<'a> {
         }
         if target.use_no_ack_mode() {
             packet!(buf, "QStartNoAckMode" => NoAckMode::QStartNoAckMode);
+        }
+        if has_error_messages(target) {
+            packet!(buf, "QEnableErrorStrings" => ErrorMessages::QEnableErrorStrings);
         }
         if target.base_ops().single_register_access().is_some() {
             packet!(buf, "P" => SingleRegisterAccess::P);

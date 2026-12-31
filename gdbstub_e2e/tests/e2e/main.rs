@@ -6,6 +6,7 @@
 mod arches;
 mod breakpoints;
 mod catch_syscalls;
+mod error_messages;
 mod events;
 mod examples;
 mod extended_mode;

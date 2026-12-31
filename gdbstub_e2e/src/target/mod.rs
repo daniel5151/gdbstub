@@ -28,6 +28,8 @@ use gdbstub::common::xml::XmlCache;
 use gdbstub::common::xml::XmlWriter;
 use gdbstub::target::Target;
 use gdbstub::target::TargetDescriptionXml;
+use gdbstub::target::TargetError;
+use gdbstub::target::TargetResult;
 use gdbstub::target::ext;
 use gdbstub::target::ext::base::BaseOps;
 use gdbstub::target::ext::section_offsets::Offsets;
@@ -36,6 +38,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::log::log_call;
+
+const EFAULT: u8 = 14;
 
 /// Format bytes for the log.
 fn text(bytes: &[u8]) -> String {
@@ -80,10 +84,14 @@ pub struct Config {
     pub threads: Threads,
     /// Accessing these addresses results in a (non-fatal) error.
     pub unmapped: Range<u32>,
+    /// Have anything that's likely to fail on real hardware (e.g: setting
+    /// breakpoints) fail with this message. Includes `unmapped`.
+    pub fail: Option<&'static str>,
 
     // ---- on by default ---- //
     pub no_ack_mode: bool,
     pub rle: bool,
+    pub error_messages: bool,
     pub x_upcase_packet: bool,
     pub single_register_access: bool,
     pub resume: bool,
@@ -131,9 +139,11 @@ impl Default for Config {
             symbols: true,
             threads: Threads::Single,
             unmapped: 0..0,
+            fail: None,
 
             no_ack_mode: true,
             rle: true,
+            error_messages: true,
             x_upcase_packet: true,
             single_register_access: true,
             resume: true,
@@ -245,6 +255,14 @@ impl TestTarget {
         }
     }
 
+    /// See [`Config::fail`].
+    fn check_fail(&mut self) -> TargetResult<(), Self> {
+        match self.cfg.fail {
+            Some(msg) => Err(TargetError::errno_with_msg(EFAULT, msg)),
+            None => Ok(()),
+        }
+    }
+
     /// The core to include when reporting that `tid` stopped.
     pub fn stop_core(&self, tid: Tid) -> Option<usize> {
         self.cfg.stop_core.then(|| tid_to_cpu(tid))
@@ -311,6 +329,10 @@ impl Target for TestTarget {
             true => TargetDescriptionXml::Disabled,
             false => TargetDescriptionXml::Full,
         }
+    }
+
+    fn use_error_messages(&self) -> bool {
+        self.cfg.error_messages
     }
 
     fn use_x_upcase_packet(&self) -> bool {

@@ -12,6 +12,7 @@ use crate::protocol::SpecificThreadId;
 use crate::protocol::commands::ext::Base;
 use crate::target::TargetDescriptionXml;
 use crate::target::ext::base::BaseOps;
+use crate::target::has_error_messages;
 
 impl<T: Target, C: Connection> GdbStubImpl<T, C> {
     #[inline(always)]
@@ -94,6 +95,11 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                 use crate::protocol::commands::_qSupported::Feature;
 
                 // perform incoming feature negotiation
+                if has_error_messages(target) {
+                    let supported = cmd.features.contains(b"error-message+");
+                    self.features.set_gdb_error_message(supported);
+                }
+
                 for feature in cmd.features.into_iter() {
                     let (feature, supported) = match feature {
                         Ok(Some(v)) => v,

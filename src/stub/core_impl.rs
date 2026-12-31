@@ -31,6 +31,7 @@ mod auxv;
 mod base;
 mod breakpoints;
 mod catch_syscalls;
+mod error_messages;
 mod exec_file;
 mod extended_mode;
 mod flash;
@@ -68,18 +69,25 @@ pub(crate) mod target_result_ext {
 
     impl<V, T, C> TargetResultExt<V, T, C> for Result<V, TargetError<T>> {
         fn handle_error(self) -> Result<V, InternalError<T, C>> {
-            let code = match self {
+            let err = match self {
                 Ok(v) => return Ok(v),
                 Err(TargetError::Fatal(e)) => return Err(InternalError::TargetError(e)),
                 // Recoverable errors:
                 // Error code 121 corresponds to `EREMOTEIO` lol
-                Err(TargetError::NonFatal) => 121,
-                Err(TargetError::Errno(code)) => code,
+                Err(TargetError::NonFatal) => InternalError::NonFatalError(121),
+                Err(TargetError::Errno(code)) => InternalError::NonFatalError(code),
+                #[cfg(feature = "alloc")]
+                Err(TargetError::ErrnoWithMsg(code, msg)) => {
+                    InternalError::NonFatalErrorWithMsg(code, msg)
+                }
                 #[cfg(feature = "std")]
-                Err(TargetError::Io(e)) => e.raw_os_error().unwrap_or(121) as u8,
+                Err(TargetError::Io(e)) => InternalError::NonFatalErrorWithMsg(
+                    e.raw_os_error().unwrap_or(121) as u8,
+                    e.to_string().into(),
+                ),
             };
 
-            Err(InternalError::NonFatalError(code))
+            Err(err)
         }
     }
 }
@@ -209,6 +217,12 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
                         res.write_num(code);
                         None
                     }
+                    #[cfg(feature = "alloc")]
+                    Err(InternalError::NonFatalErrorWithMsg(code, msg)) => {
+                        self.features.write_error_start(&mut res, code);
+                        self.features.write_error_msg(&mut res, msg.as_bytes());
+                        None
+                    }
                     Err(e) => return Err(e),
                 };
 
@@ -235,6 +249,7 @@ impl<T: Target, C: Connection> GdbStubImpl<T, C> {
             Command::Base(cmd) => self.handle_base(res, target, cmd),
             Command::TargetXml(cmd) => self.handle_target_xml(res, target, cmd),
             Command::Resume(cmd) => self.handle_stop_resume(res, target, cmd),
+            Command::ErrorMessages(cmd) => self.handle_error_messages(res, target, cmd),
             Command::NoAckMode(cmd) => self.handle_no_ack_mode(res, target, cmd),
             Command::XLowcasePacket(cmd) => self.handle_x_lowcase_packet(res, target, cmd),
             Command::XUpcasePacket(cmd) => self.handle_x_upcase_packet(res, target, cmd),
@@ -309,6 +324,8 @@ bitflags::bitflags! {
     impl ProtocolFeatures: u8 {
         const NO_ACK_MODE = 1 << 0;
         const MULTIPROCESS = 1 << 1;
+        const GDB_ERROR_MESSAGE = 1 << 2;
+        const LLDB_ERROR_STRINGS = 1 << 3;
     }
 }
 
@@ -331,5 +348,27 @@ impl ProtocolFeatures {
     #[inline(always)]
     fn set_multiprocess(&mut self, val: bool) {
         self.set(ProtocolFeatures::MULTIPROCESS, val)
+    }
+
+    #[inline(always)]
+    #[cfg_attr(not(feature = "alloc"), allow(dead_code))]
+    fn gdb_error_message(&self) -> bool {
+        self.contains(ProtocolFeatures::GDB_ERROR_MESSAGE)
+    }
+
+    #[inline(always)]
+    fn set_gdb_error_message(&mut self, val: bool) {
+        self.set(ProtocolFeatures::GDB_ERROR_MESSAGE, val)
+    }
+
+    #[inline(always)]
+    #[cfg_attr(not(feature = "alloc"), allow(dead_code))]
+    fn lldb_error_strings(&self) -> bool {
+        self.contains(ProtocolFeatures::LLDB_ERROR_STRINGS)
+    }
+
+    #[inline(always)]
+    fn set_lldb_error_strings(&mut self, val: bool) {
+        self.set(ProtocolFeatures::LLDB_ERROR_STRINGS, val)
     }
 }

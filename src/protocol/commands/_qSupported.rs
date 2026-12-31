@@ -20,6 +20,16 @@ impl<'a> ParseCommand<'a> for qSupported<'a> {
 pub struct Features<'a>(&'a [u8]);
 
 impl<'a> Features<'a> {
+    /// Check for a specific feature. e.g: `b"error-message+"`
+    ///
+    /// Prefer this over [`into_iter`](Self::into_iter) for features that depend
+    /// on what the target supports: the entire lookup can be put behind an
+    /// `if`, and gets dead-code-eliminated along with it. Passing the condition
+    /// into `into_iter` doesn't have the same effect.
+    pub fn contains(&self, feature: &[u8]) -> bool {
+        self.0.split_on(b';').any(|s| s == feature)
+    }
+
     pub fn into_iter(self) -> impl Iterator<Item = Result<Option<(Feature, bool)>, ()>> + 'a {
         self.0.split_on(b';').map(|s| match s.last() {
             None => Err(()),

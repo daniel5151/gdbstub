@@ -337,24 +337,53 @@ pub enum TargetError<E> {
     NonFatal,
     /// Non-fatal I/O Error. Only available when the `std` feature is enabled.
     ///
-    /// At the moment, this is just shorthand for
-    /// `TargetError::NonFatal(e.raw_os_err().unwrap_or(121))`. Error code `121`
-    /// corresponds to `EREMOTEIO`.
-    ///
-    /// In the future, `gdbstub` may add support for the "QEnableErrorStrings"
-    /// LLDB protocol extension, which would allow sending additional error
-    /// context (in the form of an ASCII string) when an I/O error occurs. If
-    /// this is something you're interested in, consider opening a PR!
+    /// This is shorthand for [`TargetError::errno_with_msg`], using
+    /// `e.raw_os_error().unwrap_or(121)` as the error code, and `e.to_string()`
+    /// as the message. Error code `121` corresponds to `EREMOTEIO`.
     #[cfg(feature = "std")]
     Io(std::io::Error),
     /// An operation-specific non-fatal error code.
     Errno(u8),
+    /// An operation-specific non-fatal error code, with a message. Only
+    /// available when the `alloc` feature is enabled.
+    ///
+    /// Use [`TargetError::errno_with_msg`] to construct one.
+    #[cfg(feature = "alloc")]
+    ErrnoWithMsg(u8, alloc::borrow::Cow<'static, str>),
     /// A target-specific fatal error.
     ///
     /// **WARNING:** Returning this error will immediately terminate the GDB
     /// debugging session, and return a
     /// [`GdbStubError`](crate::stub::GdbStubError)!
     Fatal(E),
+}
+
+#[cfg(feature = "alloc")]
+impl<E> TargetError<E> {
+    /// A non-fatal error with a human-readable message. Only available when the
+    /// `alloc` feature is enabled.
+    ///
+    /// ```rust
+    /// # use gdbstub::target::TargetError;
+    /// # fn example(addr: u32) -> [TargetError<()>; 2] {
+    /// # [
+    /// TargetError::errno_with_msg(14, "the MMU is disabled")
+    /// # ,
+    /// TargetError::errno_with_msg(14, format!("{addr:#x} is not mapped"))
+    /// # ]
+    /// # }
+    /// ```
+    ///
+    /// Always pick a sensible error code as well. Clients that don't support
+    /// messages only get to see the code, and even the ones that do won't print
+    /// the message for every kind of error (e.g: GDB always reports failed
+    /// memory accesses as "Cannot access memory at address ...").
+    ///
+    /// GDB has no way of representing `#`, `$`, and `*` in a message. They're
+    /// replaced with a `?`.
+    pub fn errno_with_msg(code: u8, msg: impl Into<alloc::borrow::Cow<'static, str>>) -> Self {
+        TargetError::ErrnoWithMsg(code, msg.into())
+    }
 }
 
 /// Converts a `()` into a `TargetError::NonFatal`.
@@ -439,6 +468,12 @@ pub enum TargetDescriptionXml {
     /// client must determine the architecture another way (e.g: from the
     /// executable being debugged, or via `set architecture`).
     Disabled,
+}
+
+/// Whether errors might come with a message.
+#[inline(always)]
+pub(crate) fn has_error_messages(target: &mut impl Target) -> bool {
+    cfg!(feature = "alloc") && target.use_error_messages()
 }
 
 /// Whether to respond to `qRegisterInfo`.
@@ -648,6 +683,20 @@ pub trait Target {
     /// > the 'QStartNoAckMode' packet
     #[inline(always)]
     fn use_no_ack_mode(&self) -> bool {
+        true
+    }
+
+    /// Enable/disable sending error messages to clients that support them.
+    ///
+    /// By default, this method returns `true`.
+    ///
+    /// If disabled, only the error code is sent. See
+    /// [`TargetError::ErrnoWithMsg`].
+    ///
+    /// This has no effect if the `alloc` feature is disabled, as there's no way
+    /// to return an error message to begin with.
+    #[inline(always)]
+    fn use_error_messages(&self) -> bool {
         true
     }
 
@@ -977,6 +1026,7 @@ macro_rules! impl_dyn_target {
 
             __delegate!(fn guard_rail_implicit_sw_breakpoints(&self) -> bool);
 
+            __delegate!(fn use_error_messages(&self) -> bool);
             __delegate!(fn use_fork_stop_reason(&self) -> bool);
             __delegate!(fn use_lldb_register_info(&self) -> bool);
             __delegate!(fn use_no_ack_mode(&self) -> bool);
